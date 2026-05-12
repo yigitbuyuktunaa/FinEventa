@@ -1,0 +1,43 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS base
+
+# -----------------------------------------------------------------------
+# System deps
+# -----------------------------------------------------------------------
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libpq-dev \
+        gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# -----------------------------------------------------------------------
+# Non-root user (security best practice)
+# -----------------------------------------------------------------------
+RUN groupadd --gid 1001 appgroup \
+    && useradd --uid 1001 --gid appgroup --no-create-home appuser
+
+# -----------------------------------------------------------------------
+# Install Python dependencies
+# Production layer: no dev extras (test/lint tools excluded)
+# -----------------------------------------------------------------------
+WORKDIR /app
+
+COPY api/pyproject.toml /app/pyproject.toml
+
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -e "."
+
+# -----------------------------------------------------------------------
+# Copy application code
+# (In local dev the directory is volume-mounted, so this layer is for
+#  production builds only where no volume is present.)
+# -----------------------------------------------------------------------
+COPY api/ /app/
+
+RUN chown -R appuser:appgroup /app
+
+USER appuser
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
