@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "develop", "feat/**", "fix/**"]
+  pull_request:
+    branches: ["main", "develop"]
+
+defaults:
+  run:
+    working-directory: api
+
+jobs:
+  # -------------------------------------------------------------------------
+  # Lint and type-check
+  # -------------------------------------------------------------------------
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('api/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: ruff format check
+        run: ruff format --check .
+
+      - name: ruff lint
+        run: ruff check .
+
+      - name: mypy type-check
+        run: mypy app/
+
+  # -------------------------------------------------------------------------
+  # Unit and integration tests
+  # -------------------------------------------------------------------------
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: borsadata
+          POSTGRES_PASSWORD: borsadata
+          POSTGRES_DB: borsadata_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U borsadata -d borsadata_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test
+      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata_test
+      REDIS_URL: redis://localhost:6379/0
+      APP_ENV: test
+      APP_SECRET_KEY: ci-secret-key-not-for-production
+      # AI keys are intentionally empty; tests mock all AI calls
+      ANTHROPIC_API_KEY: ""
+      OPENAI_API_KEY: ""
+      SENTRY_DSN: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('api/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: pytest tests/unit/ --cov=app --cov-report=xml -q
+
+      - name: Run integration tests
+        run: pytest tests/integration/ --cov=app --cov-append --cov-report=xml -q
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: api/coverage.xml
+          retention-days: 7
