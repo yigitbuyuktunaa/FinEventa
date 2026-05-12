@@ -77,9 +77,13 @@ def get_logger(name: str) -> structlog.stdlib.BoundLogger:
 
     Returns:
         A structlog BoundLogger ready for structured key-value logging.
+        structlog.get_logger returns a lazy proxy at first call; after
+        configure_logging() is called the proxy resolves to BoundLogger.
     """
-    # structlog.get_logger returns a proxy; cast to the concrete stdlib wrapper
-    # so callers get proper type information.
-    result = structlog.get_logger(name)
-    assert isinstance(result, structlog.stdlib.BoundLogger)
-    return result
+    # structlog.get_logger() is typed as returning FilteringBoundLogger by
+    # default, but our configure_logging() sets wrapper_class=BoundLogger.
+    # We use cast() to communicate this to mypy without a runtime assertion
+    # (the proxy resolves correctly at call time after configure_logging).
+    from typing import cast
+
+    return cast(structlog.stdlib.BoundLogger, structlog.get_logger(name))
