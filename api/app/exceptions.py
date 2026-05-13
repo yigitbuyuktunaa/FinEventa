@@ -107,3 +107,33 @@ class ServiceUnavailableError(BorsaDataError):
 
     def __init__(self, message: str = "Service temporarily unavailable.") -> None:
         super().__init__(message)
+
+
+class MissingAPIKeyError(BorsaDataError):
+    """Raised when a required AI provider API key is not configured."""
+
+    code = "missing_api_key"
+    http_status = 503
+
+    def __init__(self, message: str = "AI provider API key is not configured.") -> None:
+        super().__init__(message)
+
+
+class AIParseError(BorsaDataError):
+    """Raised when an AI provider response cannot be parsed into the expected schema."""
+
+    code = "ai_parse_error"
+    http_status = 502
+
+    def __init__(self, message: str = "Failed to parse AI provider response.") -> None:
+        super().__init__(message)
+
+
+class AIUpstreamError(BorsaDataError):
+    """Raised when an AI provider returns an unexpected error after retries."""
+
+    code = "ai_upstream_error"
+    http_status = 502
+
+    def __init__(self, message: str = "AI provider returned an error.") -> None:
+        super().__init__(message)
