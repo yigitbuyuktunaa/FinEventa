@@ -18,6 +18,9 @@ sys.path.insert(0, ".")
 
 from app.db.repositories.companies import CompanyRepository
 from app.db.session import AsyncSessionFactory
+from app.utils.logging import get_logger
+
+logger = get_logger("seed_companies")
 
 # fmt: off
 BIST_100_COMPANIES: list[dict[str, str | None]] = [
@@ -131,7 +134,7 @@ async def main() -> None:
                 market=company["market"],
             )
         await session.commit()
-    print(f"Seeded {len(BIST_100_COMPANIES)} companies.")
+    logger.info("seed_completed", company_count=len(BIST_100_COMPANIES))
 
 
 if __name__ == "__main__":
