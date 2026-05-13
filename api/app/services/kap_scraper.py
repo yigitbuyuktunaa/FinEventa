@@ -200,6 +200,7 @@ class KapScraper:
                     "kap_upsert_row_failed",
                     kap_id=notification.kap_id,
                     error=str(exc),
+                    exc_info=True,
                 )
 
         return ScraperRunResult(
