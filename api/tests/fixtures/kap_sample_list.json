@@ -1,0 +1,54 @@
+{
+  "notifications": [
+    {
+      "kap_id": "736584",
+      "ticker": "AKBNK",
+      "subject": "Finansal Tablolar ve Bağımsız Denetçi Raporu",
+      "content": "2026 yılı birinci çeyrek finansal tabloları kamuoyuna açıklanmıştır.",
+      "raw_html": null,
+      "pdf_urls": [
+        "https://www.kap.org.tr/tr/Bildirim/736584/pdf/finansal-tablo.pdf"
+      ],
+      "published_at": "2026-05-09T09:45:32+03:00"
+    },
+    {
+      "kap_id": "736585",
+      "ticker": "THYAO",
+      "subject": "Özel Durum Açıklaması (Genel)",
+      "content": "Yönetim Kurulu kararları hakkında kamuoyuna bilgi verilmektedir.",
+      "raw_html": null,
+      "pdf_urls": [],
+      "published_at": "2026-05-09T10:12:05+03:00"
+    },
+    {
+      "kap_id": "736586",
+      "ticker": "EREGL",
+      "subject": "Bağımsız Denetimden Geçmiş Finansal Tablolar",
+      "content": "2026 Q1 dönemi konsolide finansal sonuçlar açıklanmaktadır.",
+      "raw_html": null,
+      "pdf_urls": [
+        "https://www.kap.org.tr/tr/Bildirim/736586/pdf/q1-report.pdf",
+        "https://www.kap.org.tr/tr/Bildirim/736586/pdf/notlar.pdf"
+      ],
+      "published_at": "2026-05-09T11:30:47+03:00"
+    },
+    {
+      "kap_id": "736587",
+      "ticker": "GARAN",
+      "subject": "Sermaye Artırımı Hakkında Duyuru",
+      "content": "Banka yönetim kurulu sermaye artırımına ilişkin karar almıştır.",
+      "raw_html": null,
+      "pdf_urls": [],
+      "published_at": "2026-05-09T13:05:22+03:00"
+    },
+    {
+      "kap_id": "736588",
+      "ticker": "BIMAS",
+      "subject": "Kâr Payı Dağıtımı Hakkında Bildirim",
+      "content": "2025 yılı kâr payı dağıtım takvimi aşağıda sunulmuştur.",
+      "raw_html": null,
+      "pdf_urls": [],
+      "published_at": "2026-05-09T14:22:18+03:00"
+    }
+  ]
+}

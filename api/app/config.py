@@ -115,6 +115,21 @@ class Settings(BaseSettings):
         description="Default per-minute rate limit applied before tier lookup.",
     )
 
+    # ------------------------------------------------------------------
+    # KAP Scraper
+    # ------------------------------------------------------------------
+    KAP_FIXTURE_MODE: bool = Field(
+        default=False,
+        description=(
+            "When True, the scraper reads from tests/fixtures/ instead of "
+            "hitting the live KAP website. Set KAP_FIXTURE_MODE=1 in CI."
+        ),
+    )
+    KAP_SCRAPER_INTERVAL_SECONDS: int = Field(
+        default=30,
+        description="Polling interval for the scraper worker (seconds).",
+    )
+
 
 def get_settings() -> Settings:
     """Return a cached Settings instance.
