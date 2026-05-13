@@ -90,6 +90,33 @@ def test_cost_calculation_returns_zero_when_both_token_counts_are_zero() -> None
 
 
 @pytest.mark.unit
+def test_cost_calculation_uses_openai_pricing_when_model_is_gpt_4o_mini() -> None:
+    # Arrange
+    from app.utils.costs import (
+        GPT_4O_MINI_INPUT_COST_PER_MTOK,
+        GPT_4O_MINI_OUTPUT_COST_PER_MTOK,
+    )
+
+    input_tokens = 1000
+    output_tokens = 500
+
+    # Act
+    result = calculate_cost_usd(input_tokens, output_tokens, model="gpt-4o-mini")
+
+    # Assert
+    expected_input = (input_tokens / 1_000_000) * GPT_4O_MINI_INPUT_COST_PER_MTOK
+    expected_output = (output_tokens / 1_000_000) * GPT_4O_MINI_OUTPUT_COST_PER_MTOK
+    expected = round(expected_input + expected_output, 6)
+    assert result == expected
+
+
+@pytest.mark.unit
+def test_cost_calculation_raises_value_error_for_unknown_model() -> None:
+    with pytest.raises(ValueError, match="Unknown model"):
+        calculate_cost_usd(100, 50, model="some-fake-model")
+
+
+@pytest.mark.unit
 def test_cost_calculation_rounds_to_six_decimal_places() -> None:
     # Arrange -- 1 input token; result would have many decimal places without rounding
     result = calculate_cost_usd(1, 1)

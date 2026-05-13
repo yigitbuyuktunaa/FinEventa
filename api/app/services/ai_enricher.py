@@ -157,7 +157,7 @@ class AIEnricher:
 
         tokens_in = raw.get("tokens_input", 0)
         tokens_out = raw.get("tokens_output", 0)
-        cost = calculate_cost_usd(tokens_in, tokens_out)
+        cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
 
         logger.info(
             "ai_summarize_completed",
@@ -207,7 +207,7 @@ class AIEnricher:
 
         tokens_in = raw.get("tokens_input", 0)
         tokens_out = raw.get("tokens_output", 0)
-        cost = calculate_cost_usd(tokens_in, tokens_out)
+        cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
 
         logger.info(
             "ai_sentiment_completed",
@@ -260,7 +260,7 @@ class AIEnricher:
 
         tokens_in = raw.get("tokens_input", 0)
         tokens_out = raw.get("tokens_output", 0)
-        cost = calculate_cost_usd(tokens_in, tokens_out)
+        cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
 
         logger.info(
             "ai_classify_completed",
