@@ -15,6 +15,7 @@
 2. [Kapsam](#2-kapsam)
 3. [Mimari](#3-mimari)
 4. [Tech Stack](#4-tech-stack)
+4.5. [Yerel Geliştirme](#45-yerel-geliştirme)
 5. [Repo Yapısı](#5-repo-yapısı)
 6. [Veri Modeli](#6-veri-modeli)
 7. [API Sözleşmesi](#7-api-sözleşmesi)
@@ -223,6 +224,102 @@ BorsaData, Borsa İstanbul (BIST) için bir B2B REST + WebSocket API'sidir. Ür�
 - **Testing:** pytest + pytest-asyncio + httpx
 - **Pre-commit:** ruff format + ruff check + mypy
 - **Local dev:** Docker Compose
+
+---
+
+## 4.5. Yerel Geliştirme
+
+### Gereksinimler
+
+- Docker + Docker Compose
+- Python 3.12+ (lokal venv isteğe bağlı, container içinden de çalıştırılabilir)
+- `make` (opsiyonel, kısayollar için)
+
+### İlk Kurulum
+
+```bash
+git clone git@github.com:yigitbuyuktunaa/borsadata.git
+cd borsadata
+cp .env.example .env   # değerleri doldur, en azından ANTHROPIC_API_KEY (varsa)
+docker-compose up -d postgres redis
+```
+
+### Python Bağımlılıkları (lokal venv)
+
+```bash
+cd api
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pre-commit install
+```
+
+### Migration
+
+```bash
+# Container içinden (önerilen, alembic path shadow sorununu önler)
+docker-compose run --rm api alembic upgrade head
+
+# Veya lokal venv'den
+cd api
+DATABASE_URL=postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata \
+DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata \
+alembic upgrade head
+```
+
+### Seed (BIST 100)
+
+```bash
+docker-compose run --rm api python -m scripts.seed_companies
+```
+
+### Worker'ları Çalıştırma
+
+```bash
+# Tüm servisleri
+docker-compose up
+
+# Sadece scraper worker'ı
+docker-compose run --rm api python -m app.workers.scraper_worker
+
+# Celery AI worker
+docker-compose up worker
+```
+
+### Test
+
+```bash
+cd api
+pytest tests/unit/ -v                  # hızlı, dış bağımlılık yok
+pytest tests/integration/ -v -m integration   # Postgres + Redis gerekli
+pytest --cov=app --cov-report=term-missing
+```
+
+### Lint, Format, Type-check
+
+```bash
+cd api
+ruff format .
+ruff check . --fix
+mypy app/
+pre-commit run --all-files
+```
+
+### Makefile Kısayolları
+
+```bash
+make up      # docker-compose up -d
+make down    # docker-compose down
+make lint    # ruff + mypy
+make test    # pytest unit + integration
+make migrate # alembic upgrade head
+make seed    # BIST 100 seed
+```
+
+### Bilinen Lokal Sorunlar
+
+- **Alembic path shadow:** `api/alembic/__init__.py` lokal alembic paketini gölgeliyor. Migration'ı her zaman Docker container içinden çalıştır veya `pip install -e api/[dev]` sonrası repo root'tan `alembic --config api/alembic.ini upgrade head` kullan. İlerde `api/migrations/` olarak rename edilecek (technical debt).
+- **`ANTHROPIC_API_KEY` boş:** AI worker `MissingAPIKeyError` raise edip bildirimleri `failed` olarak işaretler. Bu beklenen davranış, key gelince düzelir.
 
 ---
 
