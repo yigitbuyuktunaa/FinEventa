@@ -103,8 +103,17 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
                 "ai_worker_missing_api_key",
                 notification_id=notification_id,
             )
-            await notification_repo.mark_enrichment_status(notification_id, "failed")
-            await session.commit()
+            try:
+                await notification_repo.mark_enrichment_status(notification_id, "failed")
+                await session.commit()
+            except Exception as db_exc:
+                logger.error(
+                    "ai_worker_status_update_failed",
+                    notification_id=notification_id,
+                    error=str(db_exc),
+                    exc_info=True,
+                )
+                await session.rollback()
             return {"status": "failed", "reason": "missing_api_key"}
 
         except Exception as exc:
