@@ -318,7 +318,6 @@ make seed    # BIST 100 seed
 
 ### Bilinen Lokal Sorunlar
 
-- **Alembic path shadow:** `api/alembic/__init__.py` lokal alembic paketini gölgeliyor. Migration'ı her zaman Docker container içinden çalıştır veya `pip install -e api/[dev]` sonrası repo root'tan `alembic --config api/alembic.ini upgrade head` kullan. İlerde `api/migrations/` olarak rename edilecek (technical debt).
 - **`ANTHROPIC_API_KEY` boş:** AI worker `MissingAPIKeyError` raise edip bildirimleri `failed` olarak işaretler. Bu beklenen davranış, key gelince düzelir.
 
 ---
