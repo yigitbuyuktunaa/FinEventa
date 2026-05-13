@@ -1,0 +1,109 @@
+version: "3.9"
+
+# Local development environment.
+# Production uses Railway (managed Postgres + Redis via Upstash).
+# All services join the 'borsadata' network.
+
+networks:
+  borsadata:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+
+services:
+  # -----------------------------------------------------------------------
+  # PostgreSQL 16
+  # -----------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: borsadata
+      POSTGRES_PASSWORD: borsadata
+      POSTGRES_DB: borsadata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - borsadata
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U borsadata -d borsadata"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # -----------------------------------------------------------------------
+  # Redis 7
+  # -----------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - borsadata
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # -----------------------------------------------------------------------
+  # API (FastAPI + uvicorn)
+  # -----------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@postgres:5432/borsadata
+      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@postgres:5432/borsadata
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./api:/app
+    networks:
+      - borsadata
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # -----------------------------------------------------------------------
+  # Worker (Celery)
+  # -----------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@postgres:5432/borsadata
+      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@postgres:5432/borsadata
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./api:/app
+    networks:
+      - borsadata
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_started

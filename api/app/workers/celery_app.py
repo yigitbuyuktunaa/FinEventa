@@ -1,0 +1,37 @@
+"""Celery application instance for BorsaData background workers.
+
+Import this module to get the shared celery_app instance.
+Workers are declared in separate task modules listed in 'include'.
+
+Usage (starting a worker):
+    celery -A app.workers.celery_app worker -l info
+"""
+
+from celery import Celery
+
+from app.config import get_settings
+
+_settings = get_settings()
+
+celery_app = Celery(
+    "borsadata",
+    broker=_settings.REDIS_URL,
+    backend=_settings.REDIS_URL,
+    include=["app.workers.ai_worker"],
+)
+
+celery_app.conf.update(
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    timezone="UTC",
+    enable_utc=True,
+    # Acknowledge the task only after it finishes (not on receipt).
+    # Combined with task_reject_on_worker_lost this guarantees at-least-once
+    # delivery: if the worker dies mid-task the message goes back to the queue.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    # Fetch up to 4 tasks ahead per worker process.
+    # Keep low: AI tasks are IO-bound + retryable, not CPU-bound.
+    worker_prefetch_multiplier=4,
+)

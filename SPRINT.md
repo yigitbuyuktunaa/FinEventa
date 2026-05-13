@@ -99,6 +99,21 @@ KAP scraper canlı çalışıyor, AI enrichment POC çalışıyor, DB schema kur
 Burada sprint boyunca öğrenilen şeyler, mimari kararlar, tartışılan trade-off'lar tutulur. Sprint kapanışında özetlenir.
 
 - 2026-05-12: Sprint 0 başladı. SPRINT.md ve subagent dağılımı oluşturuluyor.
+- 2026-05-13: Sprint 0 implementation tamamlandı. `feat/sprint-0-foundation` branch'inde 28 commit. Tüm A, B, C, D, E grupları kod seviyesinde tamam. Code-reviewer onayı: ship-able, 0 critical, 7 high (öncelikli teknik borç), 6 medium nit. Manuel doğrulama (24h scraper run, 100 bildirim AI kalite testi) Anthropic API key gelince yapılacak.
+- 2026-05-14: README'ye "Yerel Geliştirme" bölümü eklendi (DoD maddesi karşılandı).
+
+### Sprint 1'e Devreden Teknik Borç
+
+**Tamamlandı (2026-05-14):**
+- [x] `utils/costs.py` model parametresi + OpenAI pricing sabitleri eklendi
+- [x] `config.py:get_settings()` `lru_cache(maxsize=1)` ile cache'lendi
+- [x] Alembic path shadow `api/alembic/__init__.py` silinerek çözüldü (rename yerine)
+- [x] `ai_worker.py` MissingAPIKeyError handler'da DB yazımı inner try/except ile korundu
+- [x] `kap_scraper.py` per-row upsert catch'inde `exc_info=True` eklendi
+- [x] `scripts/seed_companies.py` `print()` → `structlog`
+
+**Sprint 2'ye ertelendi:**
+- `prompts/financial_analyze_v1.txt` PDF analizi sprint'inde yazılacak
 
 ---
 

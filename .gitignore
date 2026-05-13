@@ -67,10 +67,12 @@ logs/
 # Docker
 docker-compose.override.yml
 
-# Local data
-data/
+# Local data -- ignore contents but allow .gitkeep to track directories
+api/data/*.csv
+api/data/*.json
+api/data/*.parquet
+api/data/*.db
 *.sqlite3
-*.db
 
 # Build artifacts
 *.pid
@@ -79,3 +81,14 @@ data/
 node_modules/
 .next/
 .vercel/
+
+# Railway
+.railway/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
+
+# API large data files (csv/parquet not in VCS)
+api/data/*.csv
+api/data/*.json
+api/data/*.parquet

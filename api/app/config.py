@@ -1,0 +1,151 @@
+"""Application configuration via Pydantic Settings.
+
+All settings are read from environment variables (or a .env file in development).
+No secrets are hardcoded here.  Production secrets live in Railway's secret manager.
+"""
+
+from functools import lru_cache
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Central configuration object.  Instantiate once and reuse via get_settings()."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+    )
+
+    # ------------------------------------------------------------------
+    # Database
+    # ------------------------------------------------------------------
+    DATABASE_URL: str = Field(
+        ...,
+        description="Async PostgreSQL DSN. Example: postgresql+asyncpg://user:pass@host/db",
+    )
+    DATABASE_URL_SYNC: str | None = Field(
+        default=None,
+        description=(
+            "Sync PostgreSQL DSN used by Alembic migrations only. "
+            "Example: postgresql+psycopg2://user:pass@host/db"
+        ),
+    )
+
+    # ------------------------------------------------------------------
+    # Redis
+    # ------------------------------------------------------------------
+    REDIS_URL: str = Field(
+        ...,
+        description="Redis DSN. Example: redis://localhost:6379/0",
+    )
+
+    # ------------------------------------------------------------------
+    # AI providers
+    # ------------------------------------------------------------------
+    ANTHROPIC_API_KEY: str | None = Field(
+        default=None,
+        description="Anthropic API key. Required in production for AI enrichment.",
+    )
+    OPENAI_API_KEY: str | None = Field(
+        default=None,
+        description="OpenAI API key used as Claude failover.",
+    )
+
+    # ------------------------------------------------------------------
+    # Billing
+    # ------------------------------------------------------------------
+    STRIPE_SECRET_KEY: str | None = Field(
+        default=None,
+        description="Stripe secret key (sk_live_... or sk_test_...).",
+    )
+    STRIPE_WEBHOOK_SECRET: str | None = Field(
+        default=None,
+        description="Stripe webhook endpoint signing secret (whsec_...).",
+    )
+
+    # ------------------------------------------------------------------
+    # Email
+    # ------------------------------------------------------------------
+    RESEND_API_KEY: str | None = Field(
+        default=None,
+        description="Resend API key for transactional email.",
+    )
+
+    # ------------------------------------------------------------------
+    # App
+    # ------------------------------------------------------------------
+    APP_ENV: str = Field(
+        default="development",
+        description="One of: development, staging, production.",
+    )
+    APP_SECRET_KEY: str = Field(
+        ...,
+        description="Secret key used for signing tokens. Generate with: secrets.token_hex(32)",
+    )
+    DEBUG: bool = Field(
+        default=False,
+        description="Enable debug mode. Must be False in production.",
+    )
+
+    # ------------------------------------------------------------------
+    # CORS
+    # ------------------------------------------------------------------
+    CORS_ALLOWED_ORIGINS: list[str] = Field(
+        default=["http://localhost:3000", "http://localhost:5173"],
+        description=(
+            "Comma-separated list of allowed CORS origins. "
+            "Set to production domains only in non-development environments."
+        ),
+    )
+
+    # ------------------------------------------------------------------
+    # Monitoring
+    # ------------------------------------------------------------------
+    SENTRY_DSN: str | None = Field(
+        default=None,
+        description="Sentry DSN for error tracking. Leave empty to disable.",
+    )
+
+    # ------------------------------------------------------------------
+    # Rate limiting defaults (overridden per tier at runtime)
+    # ------------------------------------------------------------------
+    RATE_LIMIT_DEFAULT_PER_MINUTE: int = Field(
+        default=10,
+        description="Default per-minute rate limit applied before tier lookup.",
+    )
+
+    # ------------------------------------------------------------------
+    # KAP Scraper
+    # ------------------------------------------------------------------
+    KAP_FIXTURE_MODE: bool = Field(
+        default=False,
+        description=(
+            "When True, the scraper reads from tests/fixtures/ instead of "
+            "hitting the live KAP website. Set KAP_FIXTURE_MODE=1 in CI."
+        ),
+    )
+    KAP_SCRAPER_INTERVAL_SECONDS: int = Field(
+        default=30,
+        description="Polling interval for the scraper worker (seconds).",
+    )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return a cached Settings instance.
+
+    Cached so FastAPI dependency injection does not re-parse env vars on every
+    request. Tests that need to override settings should call
+    `get_settings.cache_clear()` after monkeypatching the environment.
+
+    Usage in FastAPI dependency injection:
+        from app.config import get_settings
+        from typing import Annotated
+        from fastapi import Depends
+
+        SettingsDep = Annotated[Settings, Depends(get_settings)]
+    """
+    return Settings()  # type: ignore[call-arg]
