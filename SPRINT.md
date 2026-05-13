@@ -102,14 +102,18 @@ Burada sprint boyunca öğrenilen şeyler, mimari kararlar, tartışılan trade-
 - 2026-05-13: Sprint 0 implementation tamamlandı. `feat/sprint-0-foundation` branch'inde 28 commit. Tüm A, B, C, D, E grupları kod seviyesinde tamam. Code-reviewer onayı: ship-able, 0 critical, 7 high (öncelikli teknik borç), 6 medium nit. Manuel doğrulama (24h scraper run, 100 bildirim AI kalite testi) Anthropic API key gelince yapılacak.
 - 2026-05-14: README'ye "Yerel Geliştirme" bölümü eklendi (DoD maddesi karşılandı).
 
-### Sprint 1'e Devreden Teknik Borç (code-reviewer raporundan)
-1. `utils/costs.py` OpenAI failover için yanlış pricing kullanıyor (Haiku sabitleri hardcoded), model parametresi ekle
-2. `config.py:get_settings()` `lru_cache` ile singleton yap (her DI çağrısında Settings parse etmesin)
-3. `alembic/` rename to `migrations/` (path shadow bug, lokal alembic CLI'yi çalıştırılabilir kıl)
-4. `ai_worker.py` MissingAPIKeyError handle ederken DB exception'larını yutuyor, inner try ekle
-5. `kap_scraper.py` per-row catch'te `exc_info=True` ekle
-6. `scripts/seed_companies.py` `print()` yerine structlog
-7. `prompts/financial_analyze_v1.txt` Sprint 2'de yazılacak (Sprint 0 scope'unda değildi)
+### Sprint 1'e Devreden Teknik Borç
+
+**Tamamlandı (2026-05-14):**
+- [x] `utils/costs.py` model parametresi + OpenAI pricing sabitleri eklendi
+- [x] `config.py:get_settings()` `lru_cache(maxsize=1)` ile cache'lendi
+- [x] Alembic path shadow `api/alembic/__init__.py` silinerek çözüldü (rename yerine)
+- [x] `ai_worker.py` MissingAPIKeyError handler'da DB yazımı inner try/except ile korundu
+- [x] `kap_scraper.py` per-row upsert catch'inde `exc_info=True` eklendi
+- [x] `scripts/seed_companies.py` `print()` → `structlog`
+
+**Sprint 2'ye ertelendi:**
+- `prompts/financial_analyze_v1.txt` PDF analizi sprint'inde yazılacak
 
 ---
 
