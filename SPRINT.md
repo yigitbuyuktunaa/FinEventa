@@ -7,116 +7,120 @@
 
 ## Mevcut Sprint
 
-**Sprint 0 — Foundation**
-**Süre:** Hafta 1-2 (2026-05-12 → 2026-05-25)
-**Status:** Başlıyor
-**Versiyon hedefi:** v0.1.0-alpha (foundation only)
+**Sprint 1 — Core API**
+**Süre:** Hafta 3-4 (2026-05-26 → 2026-06-08)
+**Status:** Henüz başlamadı, Yiğit onayı bekleniyor
+**Versiyon hedefi:** v0.2.0-alpha (auth + ilk endpoint'ler)
 
 ---
 
 ## Sprint Hedefi
 
-KAP scraper canlı çalışıyor, AI enrichment POC çalışıyor, DB schema kuruldu, local dev environment ayakta. Bu sprint sonunda elimizde 500+ enriched KAP bildirimi olacak. Henüz public endpoint yok, henüz auth yok.
+FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis sliding window ile çalışıyor, 9 endpoint canlı, Stripe webhook'ları subscribe/cancel/update flow'unu çevriyor, ilk ödeyen kullanıcı teknik olarak mümkün. Henüz public launch yok (Sprint 4), kapalı beta hazırlığı yapılıyor.
 
 ---
 
-## Görev Listesi
+## Görev Listesi (taslak, planlama oturumunda netleşecek)
 
-### A. Setup ve Infrastructure
+### A. FastAPI Setup
 
-- [ ] GitHub repo oluştur (private), branch protection ayarla
-- [ ] `pyproject.toml` + ruff + mypy strict + pytest config
-- [ ] `.gitignore`, `.env.example`, `pre-commit-config.yaml`
-- [ ] `docker-compose.yml`: PostgreSQL 16 + Redis 7
-- [ ] `Dockerfile.api` ve `Dockerfile.worker`
-- [ ] Supabase Pro hesap aç, prod connection string al (manuel, Yiğit yapacak)
-- [ ] Upstash Redis hesap aç (manuel, Yiğit yapacak)
-- [ ] Domain `borsadata.io` al, Cloudflare DNS bağla (manuel, Yiğit yapacak)
-- [ ] GitHub Actions: lint + type-check + test workflow
+- [ ] `app/main.py` structured logging + Sentry hooks
+- [ ] Async DB session dependency
+- [ ] Error handler middleware (`BorsaDataError` → JSON envelope)
+- [ ] CORS middleware (config-driven allowlist)
+- [ ] OpenAPI metadata + tag'ler
 
-### B. Veritabanı
+### B. Auth + Rate Limit + Usage Tracking
 
-- [ ] `app/db/session.py` async session factory
-- [ ] `app/db/models.py` SQLAlchemy 2.0 async modeller (`Company`, `KapNotification`, `KapEnrichment`)
-- [ ] Alembic init + ilk migration (3 tablo + indexler)
-- [ ] Repository pattern iskeleti (`repositories/companies.py`, `repositories/kap.py`)
-- [ ] Seed script: BIST 100 şirket listesi (CSV'den) (`scripts/seed_companies.py`)
+- [ ] User, ApiKey, Subscription, ApiUsage modelleri + migration
+- [ ] `middleware/auth.py` API key bcrypt hash compare
+- [ ] `middleware/rate_limit.py` Redis sliding window per-tier
+- [ ] `middleware/usage_tracking.py` async batch insert
+- [ ] API key generation flow (secrets.token_urlsafe(32) + bcrypt)
 
-### C. KAP Scraper
+### C. Endpoint'ler (9 adet)
 
-- [ ] `app/services/kap_scraper.py` async HTTPX client + HTML parser
-- [ ] Idempotent upsert (kap_id unique constraint ile)
-- [ ] Cron loop: 30 saniyede bir polling
-- [ ] Retry + exponential backoff + dead letter logu
-- [ ] `app/workers/scraper_worker.py` standalone runnable worker
-- [ ] Local'de 24 saat hatasız çalışma testi
-- [ ] Hedef: ~600 bildirim raw layer'da
+- [ ] `GET /v1/health`
+- [ ] `GET /v1/companies`
+- [ ] `GET /v1/companies/{ticker}`
+- [ ] `GET /v1/kap/notifications` (filter + paginate)
+- [ ] `GET /v1/kap/notifications/{id}`
+- [ ] `GET /v1/kap/notifications/{id}/summary`
+- [ ] `GET /v1/kap/notifications/{id}/sentiment`
+- [ ] `GET /v1/kap/notifications/{id}/classify`
+- [ ] `GET /v1/usage`
 
-### D. AI Enrichment POC
+### D. Stripe Entegrasyonu
 
-- [ ] `app/prompts/summarize_v1.txt` (TR + EN, JSON output)
-- [ ] `app/prompts/sentiment_v1.txt` (-1.0 ile 1.0 arası skor)
-- [ ] `app/prompts/classify_v1.txt` (kategori + önem)
-- [ ] `app/services/ai_enricher.py` Claude Haiku client wrapper (timeout, retry, cost tracking)
-- [ ] OpenAI failover hook (henüz çağırılmıyor, yapı hazır)
-- [ ] `app/workers/ai_worker.py` Celery worker (pending bildirimleri tüketir)
-- [ ] 100 bildirim üzerinde manuel kalite testi (Yiğit + Claude)
-- [ ] Cost dashboard CSV çıktısı (token + USD per bildirim)
+- [ ] Stripe Products + Prices (4 tier: hobby, startup, pro, enterprise)
+- [ ] `services/billing.py` Stripe client wrapper
+- [ ] Webhook handler: `customer.subscription.{created,updated,deleted}`
+- [ ] Webhook signature verification
+- [ ] Signup → Stripe Checkout → API key generation flow
 
-### E. Test Foundation
+### E. Test Genişletme
 
-- [ ] `tests/conftest.py` (test DB fixture, async client fixture, mock AI fixture)
-- [ ] `tests/unit/test_kap_scraper.py` HTML parse unit testleri
-- [ ] `tests/unit/test_ai_enricher.py` (mock Anthropic response)
-- [ ] `tests/integration/test_db_models.py` migration round-trip
-- [ ] CI'da `pytest` + coverage raporu
+- [ ] Endpoint integration testleri (httpx AsyncClient)
+- [ ] Auth middleware unit + integration
+- [ ] Rate limit testleri (mock Redis)
+- [ ] Stripe webhook simulation testleri
+- [ ] Coverage hedefi: %75+
 
 ---
 
-## Definition of Done (Sprint 0)
+## Definition of Done (Sprint 1)
 
-- Scraper local'de 24 saat hatasız çalışmış olmalı
-- AI worker pending bildirimleri tüketebilmeli
-- En az 500 bildirim enriched layer'da olmalı
-- Migration `up` + `down` ikisi de çalışıyor
-- `ruff check .`, `mypy app/`, `pytest` üçü de yeşil
-- README'de "How to run locally" bölümü var
-- Cost tracking dashboard'unda 100 bildirim için ortalama maliyet biliniyor
+- 9 endpoint authenticated user ile çalışıyor
+- Rate limit her tier için doğru çalışıyor (load test ile doğrulanmış)
+- Stripe webhook → DB sync end-to-end test edildi
+- OpenAPI docs otomatik üretiliyor (`/docs`, `/redoc`)
+- Coverage %75+
+- CI'da tüm jobs yeşil
+- `make up` ile tüm stack ayağa kalkıyor, health endpoint 200 dönüyor
 
 ---
 
 ## Bilinen Riskler
 
-1. **KAP HTML yapısı değişebilir.** Scraper'a snapshot test ekle (sample HTML fixture'ları), parse selector'ları regression olduğunda erken yakalansın.
-2. **AI cost POC'ta beklenenden yüksek çıkabilir.** Eğer ortalama bildirim başına maliyet $0.003'ü aşarsa, prompt küçültme veya batch processing'e bak.
-3. **Supabase + Upstash hesap açılışı geç kalırsa**, local Docker postgres + redis ile devam et, prod bağlantısı Sprint 1'e taşı.
-4. **Manuel görevler (domain, hesap açılışı) Yiğit'te.** Bu görevler scraper/AI çalışmasını bloklamıyor, paralel ilerleyebilir.
+1. **Stripe test mode + production mode ayrımı.** Webhook signature verification dev'de bypass'lanmamalı, ngrok ile gerçek test webhook'larıyla doğrula.
+2. **Rate limit Redis bağlantısı kopması.** Redis down olduğunda fail-open mu fail-close mu, kararı önceden ver (önerim: fail-open + Sentry alert).
+3. **API key rotation.** Sprint 1 scope dışı ama key revoke endpoint'i baştan düşün, sonradan retrofit zor.
+4. **Sprint 0'dan devreden manuel görevler.** Anthropic API key, Supabase Pro, Upstash, domain. Yiğit bunları halledecek.
 
 ---
 
 ## Sprint Notları
 
-Burada sprint boyunca öğrenilen şeyler, mimari kararlar, tartışılan trade-off'lar tutulur. Sprint kapanışında özetlenir.
-
-- 2026-05-12: Sprint 0 başladı. SPRINT.md ve subagent dağılımı oluşturuluyor.
-- 2026-05-13: Sprint 0 implementation tamamlandı. `feat/sprint-0-foundation` branch'inde 28 commit. Tüm A, B, C, D, E grupları kod seviyesinde tamam. Code-reviewer onayı: ship-able, 0 critical, 7 high (öncelikli teknik borç), 6 medium nit. Manuel doğrulama (24h scraper run, 100 bildirim AI kalite testi) Anthropic API key gelince yapılacak.
-- 2026-05-14: README'ye "Yerel Geliştirme" bölümü eklendi (DoD maddesi karşılandı).
-
-### Sprint 1'e Devreden Teknik Borç
-
-**Tamamlandı (2026-05-14):**
-- [x] `utils/costs.py` model parametresi + OpenAI pricing sabitleri eklendi
-- [x] `config.py:get_settings()` `lru_cache(maxsize=1)` ile cache'lendi
-- [x] Alembic path shadow `api/alembic/__init__.py` silinerek çözüldü (rename yerine)
-- [x] `ai_worker.py` MissingAPIKeyError handler'da DB yazımı inner try/except ile korundu
-- [x] `kap_scraper.py` per-row upsert catch'inde `exc_info=True` eklendi
-- [x] `scripts/seed_companies.py` `print()` → `structlog`
-
-**Sprint 2'ye ertelendi:**
-- `prompts/financial_analyze_v1.txt` PDF analizi sprint'inde yazılacak
+- 2026-05-26: Sprint 1 başlangıç tarihi (Sprint 0 14 Mayıs'ta kapandı, 12 günlük buffer)
 
 ---
 
-## Sonraki Sprint (Sprint 1) — Önizleme
+## Geçmiş Sprint Özetleri
 
-Hafta 3-4: FastAPI app, auth middleware, rate limit, ilk 9 endpoint, Stripe entegrasyonu. Sprint 0 DoD tamamlanmadan Sprint 1'e geçilmez.
+### Sprint 0 — Foundation (TAMAM, 2026-05-12 → 2026-05-14)
+
+`feat/sprint-0-foundation` PR #1 squash merge edildi `c373c1f`. 36 commit, 75 unit test + 15 integration test, %62 coverage, lint/format/mypy strict yeşil.
+
+**Çıktılar:**
+- Repo iskeleti (Docker, CI, Alembic, klasör yapısı)
+- DB: 3 model (Company, KapNotification, KapEnrichment), migration round-trip OK
+- KAP scraper (httpx + BeautifulSoup, fixture + production mode)
+- AI enrichment POC (AIEnricher + Celery worker + prompt v1 + cost tracking)
+- 69 BIST ticker hardcoded seed
+- README "Yerel Geliştirme" bölümü
+
+**Açık manuel doğrulama (API key gelince):**
+- 500+ bildirim enriched layer'da
+- 100 bildirim AI kalite testi
+- 24 saat scraper run
+- Cost CSV export scripti (log var, CSV yok)
+
+**Devredilen Sprint 2 işi:**
+- `prompts/financial_analyze_v1.txt` PDF analizi sprint'inde
+
+**Mimari kararlar (referans için):**
+1. Scraper httpx + BeautifulSoup, Playwright Sprint 2'ye
+2. Sadece 3 tablo Sprint 0'da, diğer 5 model Sprint 1'de
+3. AI worker idempotency: `notification_id` PK + `get_by_notification_id` check
+4. Repository pattern disiplinli (`session.commit()` repository içinde sıfır kez)
+5. Scraper fixture mode CI'da KAP'a bağımlı olmaktan kurtarıyor
