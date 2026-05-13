@@ -4,6 +4,8 @@ All settings are read from environment variables (or a .env file in development)
 No secrets are hardcoded here.  Production secrets live in Railway's secret manager.
 """
 
+from functools import lru_cache
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -131,8 +133,13 @@ class Settings(BaseSettings):
     )
 
 
+@lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return a cached Settings instance.
+
+    Cached so FastAPI dependency injection does not re-parse env vars on every
+    request. Tests that need to override settings should call
+    `get_settings.cache_clear()` after monkeypatching the environment.
 
     Usage in FastAPI dependency injection:
         from app.config import get_settings
