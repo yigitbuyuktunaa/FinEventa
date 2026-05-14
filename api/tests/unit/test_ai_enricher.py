@@ -396,6 +396,36 @@ def test_parse_json_returns_dict_when_all_required_keys_present() -> None:
     assert result["summary_en"] == "English"
 
 
+@pytest.mark.unit
+def test_parse_json_strips_markdown_code_fence_with_json_language_tag() -> None:
+    # Arrange -- Claude often wraps JSON output in ```json ... ``` fences
+    payload = {"summary_tr": "Özet", "summary_en": "Summary"}
+    fenced = f"```json\n{json.dumps(payload)}\n```"
+    raw: dict[str, object] = {"text": fenced, "tokens_input": 0, "tokens_output": 0}
+
+    # Act
+    result = AIEnricher._parse_json(raw, required_keys={"summary_tr", "summary_en"})
+
+    # Assert
+    assert result["summary_tr"] == "Özet"
+    assert result["summary_en"] == "Summary"
+
+
+@pytest.mark.unit
+def test_parse_json_strips_markdown_code_fence_without_language_tag() -> None:
+    # Arrange
+    payload = {"summary_tr": "x", "summary_en": "y"}
+    fenced = f"```\n{json.dumps(payload)}\n```"
+    raw: dict[str, object] = {"text": fenced, "tokens_input": 0, "tokens_output": 0}
+
+    # Act
+    result = AIEnricher._parse_json(raw, required_keys={"summary_tr", "summary_en"})
+
+    # Assert
+    assert result["summary_tr"] == "x"
+    assert result["summary_en"] == "y"
+
+
 # ---------------------------------------------------------------------------
 # Cost calculation integration (enricher level)
 # ---------------------------------------------------------------------------
