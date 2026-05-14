@@ -4,10 +4,12 @@ All settings are read from environment variables (or a .env file in development)
 No secrets are hardcoded here.  Production secrets live in Railway's secret manager.
 """
 
+import json
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -93,13 +95,23 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     # CORS
     # ------------------------------------------------------------------
-    CORS_ALLOWED_ORIGINS: list[str] = Field(
+    CORS_ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default=["http://localhost:3000", "http://localhost:5173"],
         description=(
             "Comma-separated list of allowed CORS origins. "
             "Set to production domains only in non-development environments."
         ),
     )
+
+    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("["):
+                return json.loads(stripped)
+            return [origin.strip() for origin in stripped.split(",") if origin.strip()]
+        return value
 
     # ------------------------------------------------------------------
     # Monitoring
