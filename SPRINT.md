@@ -24,11 +24,11 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 ### A. FastAPI Setup
 
-- [ ] `app/main.py` structured logging + Sentry hooks
-- [ ] Async DB session dependency
-- [ ] Error handler middleware (`BorsaDataError` → JSON envelope)
-- [ ] CORS middleware (config-driven allowlist)
-- [ ] OpenAPI metadata + tag'ler
+- [x] `app/main.py` structured logging + Sentry hooks (Sprint 0'da yapıldı)
+- [x] Async DB session dependency (Sprint 0'da yapıldı)
+- [x] Error handler middleware (`BorsaDataError` → JSON envelope) — PR #3
+- [x] CORS middleware (config-driven allowlist) (Sprint 0'da yapıldı)
+- [ ] OpenAPI metadata + tag'ler (her endpoint PR'ında inkremental)
 
 ### B. Auth + Rate Limit + Usage Tracking
 
@@ -40,7 +40,7 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 ### C. Endpoint'ler (9 adet)
 
-- [ ] `GET /v1/health`
+- [x] `GET /v1/health` — PR #3 (postgres + redis dependency check)
 - [ ] `GET /v1/companies`
 - [ ] `GET /v1/companies/{ticker}`
 - [ ] `GET /v1/kap/notifications` (filter + paginate)
@@ -91,7 +91,23 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 ## Sprint Notları
 
-- 2026-05-26: Sprint 1 başlangıç tarihi (Sprint 0 14 Mayıs'ta kapandı, 12 günlük buffer)
+- 2026-05-14: Sprint 1 erken başladı (Sprint 0 follow-up bug fix PR #2 ile pipeline doğrulandıktan sonra)
+- 2026-05-26: Originally planned Sprint 1 start (12 günlük buffer kullanıldı)
+
+## PR Dilimleme Planı
+
+Sprint 1 scope'u tek PR'a sığmaz (CLAUDE.md 2.3: max 400 satır). Sıra:
+
+1. **PR #3 — FastAPI scaffolding** ✅ (error handler + /v1/health)
+2. **PR #4 — Auth models + bcrypt + key generation utility** (User, ApiKey, Subscription, ApiUsage tabloları + migration 002)
+3. **PR #5 — Auth middleware** (API key bcrypt compare, tests)
+4. **PR #6 — Rate limit middleware** (Redis sliding window, tests with fakeredis)
+5. **PR #7 — Read endpoints** (companies + kap notifications list/detail)
+6. **PR #8 — AI endpoints** (summary/sentiment/classify) + GET /v1/usage
+7. **PR #9 — Stripe** (services/billing + webhook + signup flow)
+8. **PR #10 — Sonnet 4.6 ek modeli** (optional ayrı PR — costs.py pricing eklemesi)
+
+Her PR ayrı CI, ayrı review, daha hızlı feedback.
 
 ---
 
