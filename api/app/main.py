@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.middleware.error_handler import register_exception_handlers
+from app.routers import health
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -51,22 +53,13 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# TODO(backend-dev): register routers here once implemented
-# from app.routers import health, kap, companies, financials, auth, usage
-# app.include_router(health.router)
+register_exception_handlers(app)
+
+app.include_router(health.router)
+
+# TODO(backend-dev): register remaining routers once implemented
+# from app.routers import auth, companies, kap, usage
+# app.include_router(companies.router, prefix="/v1")
 # app.include_router(kap.router, prefix="/v1")
-# ...
-
-# TODO(backend-dev): register error handler middleware
-# from app.middleware.error_handler import add_exception_handlers
-# add_exception_handlers(app)
-
-
-@app.get("/v1/health", tags=["health"])
-async def health_check() -> dict[str, str]:
-    """Basic liveness probe.
-
-    Returns HTTP 200 as long as the process is running.
-    Does NOT check DB or Redis connectivity (use /v1/health/ready for that).
-    """
-    return {"status": "ok", "version": "0.1.0", "env": settings.APP_ENV}
+# app.include_router(auth.router, prefix="/v1")
+# app.include_router(usage.router, prefix="/v1")
