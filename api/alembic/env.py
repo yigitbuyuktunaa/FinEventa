@@ -22,13 +22,19 @@ To roll back one step:
 from __future__ import annotations
 
 import os
+import sys
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+# Make the project root (containing the `app/` package) importable when
+# alembic is invoked from outside that directory (e.g. `docker-compose exec api`).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 # Import Base so Alembic autogenerate can diff against real models.
-from app.db.models import Base  # noqa: F401  -- registers all models
+from app.db.models import Base  # noqa: F401, E402  -- registers all models
 
 config = context.config
 
