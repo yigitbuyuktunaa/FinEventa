@@ -528,8 +528,11 @@ class AIEnricher:
             AIParseError: If text is not valid JSON or required keys are missing.
         """
         text = raw.get("text", "")
+        stripped = text.strip()
+        if stripped.startswith("```"):
+            stripped = stripped.removeprefix("```json").removeprefix("```").rstrip("`").strip()
         try:
-            parsed: dict[str, Any] = json.loads(text)
+            parsed: dict[str, Any] = json.loads(stripped)
         except json.JSONDecodeError as exc:
             raise AIParseError(f"AI response is not valid JSON. Raw text: {text!r}") from exc
 
