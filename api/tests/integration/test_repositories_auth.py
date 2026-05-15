@@ -421,19 +421,22 @@ async def test_update_last_used_sets_timestamp_to_current_time(
         tier="free",
     )
     await db_session.commit()
+    api_key_id = created.id
     before = _utc_now()
 
     # Act
-    await repo.update_last_used(created.id)
+    await repo.update_last_used(api_key_id)
     await db_session.commit()
 
-    # Assert
-    refreshed = await repo.get_by_id(created.id)
+    # Assert -- expire identity map so the read hits the DB, not the cache.
+    db_session.expire_all()
+    refreshed = await repo.get_by_id(api_key_id)
     assert refreshed is not None
     assert refreshed.last_used_at is not None
-    after = _utc_now().replace(tzinfo=None)
-    naive_before = before.replace(tzinfo=None)
-    assert naive_before <= refreshed.last_used_at <= after
+    # last_used_at is stored TZ-aware (TIMESTAMPTZ); compare against an aware window.
+    assert refreshed.last_used_at.tzinfo is not None
+    after = _utc_now()
+    assert before <= refreshed.last_used_at <= after
 
 
 # ---------------------------------------------------------------------------
