@@ -96,9 +96,5 @@ class ApiKeyRepository:
 
         The caller must commit the session.
         """
-        stmt = (
-            update(ApiKey)
-            .where(ApiKey.id == api_key_id)
-            .values(last_used_at=datetime.now(UTC).replace(tzinfo=None))
-        )
+        stmt = update(ApiKey).where(ApiKey.id == api_key_id).values(last_used_at=datetime.now(UTC))
         await self._session.execute(stmt)
