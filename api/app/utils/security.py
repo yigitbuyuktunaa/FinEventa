@@ -10,26 +10,32 @@ that arrives in PR #5 with the signup endpoint.
 import bcrypt
 
 BCRYPT_COST_FACTOR: int = 12
+BCRYPT_MAX_INPUT_BYTES: int = 72
 
 
 def hash_api_key(plain_key: str) -> str:
     """Return a bcrypt hash of the plaintext key.
 
     Cost factor 12 per CLAUDE.md 6.1. Output is the standard 60-char
-    bcrypt format string suitable for storage in ApiKey.key_hash
-    (String(255) accepts any future algorithm change).
+    bcrypt format string suitable for storage in ApiKey.key_hash.
 
     Args:
-        plain_key: The raw API key string to hash.
+        plain_key: The plaintext API key. Must be 1-72 UTF-8 bytes.
+            bcrypt silently truncates inputs longer than 72 bytes,
+            which would let two distinct keys hash identically. We
+            reject such inputs explicitly to prevent that class of bug.
 
     Returns:
         A bcrypt hash string in the format "$2b$12$...".
 
     Raises:
-        ValueError: if plain_key is empty.
+        ValueError: if plain_key is empty or its UTF-8 byte length
+            exceeds 72.
     """
     if not plain_key:
         raise ValueError("plain_key must not be empty")
+    if len(plain_key.encode("utf-8")) > BCRYPT_MAX_INPUT_BYTES:
+        raise ValueError(f"plain_key exceeds bcrypt's {BCRYPT_MAX_INPUT_BYTES}-byte limit")
     return bcrypt.hashpw(
         plain_key.encode("utf-8"),
         bcrypt.gensalt(rounds=BCRYPT_COST_FACTOR),

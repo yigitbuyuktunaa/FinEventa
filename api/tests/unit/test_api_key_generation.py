@@ -15,9 +15,9 @@ from app.utils.api_key_generation import (
     generate_api_key,
 )
 
-# Minimum expected full key length:
-# "bdt_live_" (9 chars) + secrets.token_urlsafe(32) output (43 chars) = 52 chars
-_MIN_FULL_KEY_LENGTH = 50
+# bdt_live_ (9 chars) + secrets.token_urlsafe(32) (43 chars) = 52 chars exactly.
+# This is an exact-equality check, not a floor: any deviation is a regression.
+_FULL_KEY_LENGTH = 52
 
 # URL-safe base64 alphabet plus underscores (token_urlsafe output) and the
 # literal underscores in the "bdt_live_" / "bdt_test_" prefix segments.
@@ -80,14 +80,12 @@ def test_generate_api_key_prefix_matches_first_16_chars_of_full_key() -> None:
 
 
 @pytest.mark.unit
-def test_generate_api_key_full_key_has_at_least_50_chars() -> None:
+def test_generate_api_key_full_key_length_is_exactly_52() -> None:
     # Act
     full, _ = generate_api_key("live")
 
     # Assert
-    assert len(full) >= _MIN_FULL_KEY_LENGTH, (
-        f"Expected >= {_MIN_FULL_KEY_LENGTH} chars, got {len(full)}"
-    )
+    assert len(full) == _FULL_KEY_LENGTH
 
 
 # ---------------------------------------------------------------------------

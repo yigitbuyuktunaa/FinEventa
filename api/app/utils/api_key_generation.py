@@ -15,12 +15,14 @@ The full key is bcrypt-hashed before storage; plaintext is never persisted.
 import secrets
 from typing import Literal
 
+# Must match ApiKey.key_prefix column width (String(16) in app/db/models.py).
+# A change here without updating the model will break inserts at runtime.
 KEY_PREFIX_LENGTH: int = 16
 PRODUCT_PREFIX: str = "bdt"
 
-# Exhaustive tuple used both for validation and for the type annotation.
-# Literal["live", "test"] is the public contract; ALLOWED_ENVS enforces it at runtime.
-ALLOWED_ENVS: tuple[Literal["live", "test"], ...] = ("live", "test")
+# Literal["live", "test"] is the public contract on the function signature.
+# ALLOWED_ENVS enforces it at runtime (frozenset gives O(1) membership check).
+ALLOWED_ENVS: frozenset[str] = frozenset({"live", "test"})
 
 
 def generate_api_key(env: Literal["live", "test"] = "live") -> tuple[str, str]:

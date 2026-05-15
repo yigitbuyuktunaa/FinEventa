@@ -141,3 +141,30 @@ def test_verify_api_key_handles_unicode_in_plain_key() -> None:
 
     # Assert
     assert result is True
+
+
+# ---------------------------------------------------------------------------
+# bcrypt 72-byte guard
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_hash_api_key_raises_value_error_when_input_exceeds_72_bytes() -> None:
+    # Arrange -- 73 ASCII characters = 73 bytes
+    too_long = "a" * 73
+
+    # Act / Assert
+    with pytest.raises(ValueError, match="exceeds bcrypt"):
+        hash_api_key(too_long)
+
+
+@pytest.mark.unit
+def test_hash_api_key_accepts_input_at_exactly_72_bytes() -> None:
+    # Arrange -- 72 bytes is the boundary, must succeed
+    at_limit = "a" * 72
+
+    # Act
+    result = hash_api_key(at_limit)
+
+    # Assert
+    assert result.startswith("$2b$12$")
