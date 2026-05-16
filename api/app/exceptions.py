@@ -33,8 +33,13 @@ class RateLimitExceeded(BorsaDataError):
     code = "rate_limit_exceeded"
     http_status = 429
 
-    def __init__(self, message: str = "Rate limit exceeded. Please slow down.") -> None:
+    def __init__(
+        self,
+        message: str = "Rate limit exceeded. Please slow down.",
+        retry_after: int | None = None,
+    ) -> None:
         super().__init__(message)
+        self.retry_after = retry_after
 
 
 class InvalidAPIKey(BorsaDataError):

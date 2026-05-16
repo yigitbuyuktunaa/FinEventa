@@ -6,11 +6,16 @@ Business logic lives in routers/, services/, and workers/.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from urllib.parse import urlparse
+
 import sentry_sdk
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.core.redis import close_redis_pool, create_redis_client
 from app.middleware.error_handler import register_exception_handlers
 from app.routers import health
 from app.utils.logging import configure_logging, get_logger
@@ -33,6 +38,28 @@ if settings.SENTRY_DSN:
     )
     logger.info("sentry_initialized", environment=settings.APP_ENV)
 
+
+def _safe_redis_url(raw_url: str) -> str:
+    """Strip credentials from a Redis URL before logging."""
+    parsed = urlparse(raw_url)
+    port = parsed.port or 6379
+    path = parsed.path.lstrip("/")
+    return f"{parsed.scheme}://{parsed.hostname}:{port}/{path}"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Manage app-scoped resources: Redis client."""
+    _settings = get_settings()
+    app.state.redis = await create_redis_client(_settings)
+    logger.info("redis_pool_created", url=_safe_redis_url(_settings.REDIS_URL))
+    try:
+        yield
+    finally:
+        await close_redis_pool(app.state.redis)
+        logger.info("redis_pool_closed")
+
+
 app = FastAPI(
     title="BorsaData API",
     description=(
@@ -42,6 +69,7 @@ app = FastAPI(
     version="0.1.0",
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
+    lifespan=lifespan,
 )
 
 # CORS -- wildcard is forbidden in production (CLAUDE.md 6.5)
