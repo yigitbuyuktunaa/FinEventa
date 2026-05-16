@@ -475,8 +475,10 @@ class KapScraper:
         import re
 
         for anchor in row.find_all("a", href=True):
-            href: str = anchor.get("href", "")
-            match = re.search(r"/Bildirim/(\d+)", href, re.IGNORECASE)
+            href_raw = anchor.get("href")
+            if not isinstance(href_raw, str):
+                continue
+            match = re.search(r"/Bildirim/(\d+)", href_raw, re.IGNORECASE)
             if match:
                 return match.group(1)
         return None
@@ -492,12 +494,14 @@ class KapScraper:
         """
         pdf_urls: list[str] = []
         for anchor in row.find_all("a", href=True):
-            href: str = anchor.get("href", "")
-            if ".pdf" in href.lower():
-                if href.startswith("http"):
-                    pdf_urls.append(href)
+            href_raw = anchor.get("href")
+            if not isinstance(href_raw, str):
+                continue
+            if ".pdf" in href_raw.lower():
+                if href_raw.startswith("http"):
+                    pdf_urls.append(href_raw)
                 else:
-                    pdf_urls.append(f"{KAP_BASE_URL}{href}")
+                    pdf_urls.append(f"{KAP_BASE_URL}{href_raw}")
         return pdf_urls
 
     def _parse_date(self, date_str: str) -> datetime | None:
