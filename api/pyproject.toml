@@ -42,6 +42,8 @@ dev = [
     "mypy>=1.10.0",
     "pre-commit>=3.7.0",
     "types-beautifulsoup4>=4.12.0",
+    "fakeredis>=2.20",
+    "lupa>=2.0",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -104,6 +106,7 @@ module = [
     "stripe.*",
     "bcrypt.*",
     "structlog.*",
+    "redis.*",
 ]
 ignore_missing_imports = true
 

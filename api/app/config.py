@@ -8,7 +8,7 @@ import json
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     REDIS_URL: str = Field(
         ...,
         description="Redis DSN. Example: redis://localhost:6379/0",
+    )
+    REDIS_MAX_CONNECTIONS: int = Field(
+        default=20,
+        description=(
+            "Maximum connections in the Redis connection pool. "
+            "Override with REDIS_MAX_CONNECTIONS env var."
+        ),
     )
 
     # ------------------------------------------------------------------
@@ -122,12 +129,14 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------
-    # Rate limiting defaults (overridden per tier at runtime)
+    # Validators
     # ------------------------------------------------------------------
-    RATE_LIMIT_DEFAULT_PER_MINUTE: int = Field(
-        default=10,
-        description="Default per-minute rate limit applied before tier lookup.",
-    )
+
+    @model_validator(mode="after")
+    def _validate_redis_tls_in_production(self) -> "Settings":
+        if self.APP_ENV == "production" and not self.REDIS_URL.startswith("rediss://"):
+            raise ValueError("REDIS_URL must use TLS in production (rediss:// scheme required)")
+        return self
 
     # ------------------------------------------------------------------
     # KAP Scraper

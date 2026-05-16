@@ -25,7 +25,7 @@ import sentry_sdk
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.exceptions import BorsaDataError
+from app.exceptions import BorsaDataError, RateLimitExceeded
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -46,9 +46,13 @@ async def borsadata_error_handler(_request: Request, exc: Exception) -> JSONResp
         http_status=exc.http_status,
         message=exc.message,
     )
+    headers: dict[str, str] | None = None
+    if isinstance(exc, RateLimitExceeded) and exc.retry_after is not None:
+        headers = {"Retry-After": str(exc.retry_after)}
     return JSONResponse(
         status_code=exc.http_status,
         content=_envelope(exc.code, exc.message),
+        headers=headers,
     )
 
 
