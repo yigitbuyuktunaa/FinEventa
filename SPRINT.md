@@ -32,11 +32,11 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 ### B. Auth + Rate Limit + Usage Tracking
 
-- [ ] User, ApiKey, Subscription, ApiUsage modelleri + migration
-- [ ] `middleware/auth.py` API key bcrypt hash compare
-- [ ] `middleware/rate_limit.py` Redis sliding window per-tier
-- [ ] `middleware/usage_tracking.py` async batch insert
-- [ ] API key generation flow (secrets.token_urlsafe(32) + bcrypt)
+- [x] User, ApiKey, Subscription, ApiUsage modelleri + migration — PR #4a (`b4bcb2d`)
+- [x] API key generation flow (secrets.token_urlsafe(32) + bcrypt) — PR #4b (`a3dae58`)
+- [x] `middleware/auth.py` API key bcrypt hash compare — PR #5 (`2ae17b2`)
+- [x] `middleware/rate_limit.py` Redis sliding window per-tier — PR #6 (`0821034`)
+- [ ] `middleware/usage_tracking.py` async batch insert — PR #8'de AI endpoint'lerle birlikte
 
 ### C. Endpoint'ler (9 adet)
 

@@ -7,13 +7,23 @@ middleware/error_handler.py converts these into the standard JSON envelope.
 
 
 class BorsaDataError(Exception):
-    """Base exception for all domain errors."""
+    """Base exception for all domain errors.
+
+    Subclasses can attach response headers via the `headers` attribute; the
+    global error handler copies them onto the JSONResponse before returning.
+    This is how RateLimitExceeded surfaces X-RateLimit-* and Retry-After.
+    """
 
     code: str = "internal_error"
     http_status: int = 500
 
-    def __init__(self, message: str = "An internal error occurred.") -> None:
+    def __init__(
+        self,
+        message: str = "An internal error occurred.",
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self.message = message
+        self.headers = headers
         super().__init__(message)
 
 
@@ -37,8 +47,12 @@ class RateLimitExceeded(BorsaDataError):
         self,
         message: str = "Rate limit exceeded. Please slow down.",
         retry_after: int | None = None,
+        rate_limit_headers: dict[str, str] | None = None,
     ) -> None:
-        super().__init__(message)
+        merged: dict[str, str] = dict(rate_limit_headers or {})
+        if retry_after is not None:
+            merged["Retry-After"] = str(retry_after)
+        super().__init__(message, headers=merged or None)
         self.retry_after = retry_after
 
 
