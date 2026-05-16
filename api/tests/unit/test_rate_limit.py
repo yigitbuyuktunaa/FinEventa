@@ -441,7 +441,6 @@ async def test_minute_denial_does_not_inflate_month_counter(
     # fakeredis evaluates TTL with the real system clock, so we check inside
     # the same time-patch block used by check_rate_limit to avoid premature expiry.
     month_key = f"rl:month:{ctx.api_key_id}"
-    minute_key = f"rl:minute:{ctx.api_key_id}"
 
     with (
         patch("app.middleware.rate_limit.time.time_ns", return_value=_BASE_TIME_NS),
