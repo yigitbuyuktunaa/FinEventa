@@ -135,6 +135,15 @@ async def test_at_per_minute_limit_raises_429(
     exc = exc_info.value
     assert exc.retry_after is not None
     assert exc.retry_after > 0
+    # Regression: the rate limit headers travel on the exception so the
+    # global error handler can copy them onto the 429 JSONResponse.
+    # Setting them on the injected Response object is a dead write because
+    # FastAPI discards that Response when the dependency raises.
+    assert exc.headers is not None
+    assert exc.headers["X-RateLimit-Limit"] == "10"
+    assert exc.headers["X-RateLimit-Remaining"] == "0"
+    assert "X-RateLimit-Reset" in exc.headers
+    assert exc.headers["Retry-After"] == str(exc.retry_after)
 
 
 # ---------------------------------------------------------------------------

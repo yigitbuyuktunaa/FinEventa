@@ -128,10 +128,24 @@ def _retry_after_seconds(oldest_score_us: int, window_seconds: int, now_us: int)
 
 
 def _set_headers(response: Response, limit: int, remaining: int, reset_epoch: int) -> None:
-    """Write the three standard rate limit response headers."""
+    """Write the three standard rate limit response headers on a success Response.
+
+    Used only on the 200 path. On the 429 path the dependency raises before the
+    Response is returned, so headers are sent via the exception instead -- see
+    `_rate_limit_headers` and BorsaDataError.headers.
+    """
     response.headers["X-RateLimit-Limit"] = str(limit)
     response.headers["X-RateLimit-Remaining"] = str(remaining)
     response.headers["X-RateLimit-Reset"] = str(reset_epoch)
+
+
+def _rate_limit_headers(limit: int, remaining: int, reset_epoch: int) -> dict[str, str]:
+    """Build the standard rate limit header dict, used on 429 responses."""
+    return {
+        "X-RateLimit-Limit": str(limit),
+        "X-RateLimit-Remaining": str(remaining),
+        "X-RateLimit-Reset": str(reset_epoch),
+    }
 
 
 async def check_rate_limit(
@@ -201,17 +215,17 @@ async def check_rate_limit(
 
         if window_idx == 1:  # minute denied
             retry = _retry_after_seconds(oldest_score, _MINUTE_WINDOW_S, now_us)
-            _set_headers(response, minute_limit, 0, now_s + retry)
             raise RateLimitExceeded(
                 message=f"Per-minute rate limit ({minute_limit}/min) exceeded.",
                 retry_after=retry,
+                rate_limit_headers=_rate_limit_headers(minute_limit, 0, now_s + retry),
             )
         elif window_idx == 2:  # month denied
             retry = _retry_after_seconds(oldest_score, _MONTH_WINDOW_S, now_us)
-            _set_headers(response, month_limit, 0, now_s + retry)
             raise RateLimitExceeded(
                 message=f"Per-month rate limit ({month_limit}/month) exceeded.",
                 retry_after=retry,
+                rate_limit_headers=_rate_limit_headers(month_limit, 0, now_s + retry),
             )
 
         # Both windows allowed. Report month window in headers -- longer-term
