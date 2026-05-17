@@ -6,9 +6,11 @@ No session.commit() here -- callers (service or router) own the transaction.
 
 from datetime import datetime
 
-from sqlalchemy import select, update
+from pydantic import AwareDatetime
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.db.models import KapEnrichment, KapNotification
 
@@ -51,6 +53,115 @@ class KapNotificationRepository:
         stmt = stmt.limit(limit).offset(offset)
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
+
+    async def _count_only(
+        self,
+        *,
+        ticker: str | None,
+        from_date: AwareDatetime | None,
+        to_date: AwareDatetime | None,
+        enrichment_status: str | None,
+    ) -> int:
+        """Return count for the given filters without a LIMIT/OFFSET.
+
+        Private helper used by list_filtered when the page falls outside the
+        result set so we can still return the correct total.
+        """
+        return await self.count_filtered(
+            ticker=ticker,
+            from_date=from_date,
+            to_date=to_date,
+            enrichment_status=enrichment_status,
+        )
+
+    async def list_filtered(
+        self,
+        *,
+        ticker: str | None,
+        from_date: AwareDatetime | None,
+        to_date: AwareDatetime | None,
+        enrichment_status: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[KapNotification], int]:
+        """Return (notifications, total) atomically using a single window-function query.
+
+        Date range is half-open: from_date inclusive, to_date exclusive.
+        Results are ordered by published_at DESC, id DESC for stable pagination.
+        Pagination is offset-based.
+        When the requested page is past the end of the result set, a separate
+        count query runs to return the correct total -- that case is rare so
+        the extra round-trip is acceptable.
+        """
+        stmt = select(KapNotification, func.count().over().label("total_count"))
+        if ticker is not None:
+            stmt = stmt.where(KapNotification.ticker == ticker)
+        if from_date is not None:
+            stmt = stmt.where(KapNotification.published_at >= from_date)
+        if to_date is not None:
+            stmt = stmt.where(KapNotification.published_at < to_date)
+        if enrichment_status is not None:
+            stmt = stmt.where(KapNotification.enrichment_status == enrichment_status)
+        stmt = (
+            stmt.order_by(
+                KapNotification.published_at.desc(),
+                KapNotification.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        result = await self._session.execute(stmt)
+        rows = result.all()
+        if not rows:
+            total = await self._count_only(
+                ticker=ticker,
+                from_date=from_date,
+                to_date=to_date,
+                enrichment_status=enrichment_status,
+            )
+            return [], total
+        notifications = [r[0] for r in rows]
+        total = int(rows[0][1])
+        return notifications, total
+
+    async def count_filtered(
+        self,
+        *,
+        ticker: str | None,
+        from_date: AwareDatetime | None,
+        to_date: AwareDatetime | None,
+        enrichment_status: str | None,
+    ) -> int:
+        """Return the total number of notifications matching the given filters.
+
+        Uses the same WHERE composition as list_filtered so the count is always
+        consistent with the page results.
+        """
+        stmt = select(func.count()).select_from(KapNotification)
+        if ticker is not None:
+            stmt = stmt.where(KapNotification.ticker == ticker)
+        if from_date is not None:
+            stmt = stmt.where(KapNotification.published_at >= from_date)
+        if to_date is not None:
+            stmt = stmt.where(KapNotification.published_at < to_date)
+        if enrichment_status is not None:
+            stmt = stmt.where(KapNotification.enrichment_status == enrichment_status)
+        result = await self._session.execute(stmt)
+        return int(result.scalar_one())
+
+    async def get_by_id_with_enrichment(self, notification_id: int) -> KapNotification | None:
+        """Return a notification by id with its enrichment eagerly loaded.
+
+        Uses selectinload to avoid N+1 and so the enrichment can be accessed
+        after the session is released.
+        """
+        stmt = (
+            select(KapNotification)
+            .options(selectinload(KapNotification.enrichment))
+            .where(KapNotification.id == notification_id)
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def list_pending_enrichment(self, limit: int) -> list[KapNotification]:
         """Return notifications with enrichment_status in ('pending', 'failed').

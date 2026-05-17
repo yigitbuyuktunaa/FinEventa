@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.core.redis import close_redis_pool, create_redis_client
 from app.middleware.error_handler import register_exception_handlers
-from app.routers import health
+from app.routers import companies, health, kap
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -84,10 +84,5 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(health.router)
-
-# TODO(backend-dev): register remaining routers once implemented
-# from app.routers import auth, companies, kap, usage
-# app.include_router(companies.router, prefix="/v1")
-# app.include_router(kap.router, prefix="/v1")
-# app.include_router(auth.router, prefix="/v1")
-# app.include_router(usage.router, prefix="/v1")
+app.include_router(companies.router, prefix="/v1")
+app.include_router(kap.router, prefix="/v1")

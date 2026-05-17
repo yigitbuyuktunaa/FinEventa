@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from fastapi.exceptions import RequestValidationError
 
 from app.exceptions import (
     BorsaDataError,
@@ -16,6 +17,7 @@ from app.middleware.error_handler import (
     _envelope,
     borsadata_error_handler,
     unhandled_exception_handler,
+    validation_error_handler,
 )
 
 
@@ -74,3 +76,79 @@ async def test_unhandled_exception_handler_returns_generic_500_envelope() -> Non
     assert body == {"error": {"code": "internal_error", "message": "An internal error occurred."}}
     # The internal exception message must NOT leak into the response body.
     assert "internal detail" not in response.body.decode()
+
+
+# ---------------------------------------------------------------------------
+# RequestValidationError handler (Sprint 1 read endpoints)
+# ---------------------------------------------------------------------------
+
+
+def _make_request_validation_error(errors: list[dict[str, object]]) -> RequestValidationError:
+    """Build a RequestValidationError from a list of raw pydantic error dicts.
+
+    FastAPI wraps pydantic errors in RequestValidationError before passing them
+    to the exception handler.  We construct the wrapper directly so the unit
+    test does not need a running ASGI app or a real HTTP request.
+    """
+    return RequestValidationError(errors=errors)  # type: ignore[arg-type]
+
+
+@pytest.mark.unit
+async def test_validation_error_handler_returns_400_envelope_with_field_details() -> None:
+    # Arrange -- simulate a single query-param validation failure
+    exc = _make_request_validation_error(
+        [
+            {
+                "loc": ("query", "search"),
+                "msg": "String should have at least 2 characters",
+                "type": "string_too_short",
+            }
+        ]
+    )
+
+    # Act
+    response = await validation_error_handler(None, exc)  # type: ignore[arg-type]
+
+    # Assert
+    assert response.status_code == 400
+    body = _decode(response.body)
+    assert body["error"]["code"] == "invalid_request"
+    assert "Invalid request:" in body["error"]["message"]
+    assert body["error"]["details"]["field"] == "query.search"
+
+
+@pytest.mark.unit
+async def test_validation_error_handler_joins_full_loc_path_with_dots_for_nested_body() -> None:
+    # Arrange -- nested body field: body -> notification -> ticker
+    exc = _make_request_validation_error(
+        [
+            {
+                "loc": ("body", "notification", "ticker"),
+                "msg": "Field required",
+                "type": "missing",
+            }
+        ]
+    )
+
+    # Act
+    response = await validation_error_handler(None, exc)  # type: ignore[arg-type]
+
+    # Assert
+    assert response.status_code == 400
+    body = _decode(response.body)
+    assert body["error"]["details"]["field"] == "body.notification.ticker"
+
+
+@pytest.mark.unit
+async def test_validation_error_handler_returns_unknown_field_when_errors_empty() -> None:
+    # Arrange -- RequestValidationError with no errors list (degenerate case)
+    exc = _make_request_validation_error([])
+
+    # Act
+    response = await validation_error_handler(None, exc)  # type: ignore[arg-type]
+
+    # Assert
+    assert response.status_code == 400
+    body = _decode(response.body)
+    assert body["error"]["code"] == "invalid_request"
+    assert body["error"]["details"]["field"] == "unknown"
