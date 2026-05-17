@@ -1,4 +1,4 @@
-# SPRINT.md — BorsaData API
+# SPRINT.md - BorsaData API
 
 > Mevcut sprint'in hedeflerini, görev listesini ve Definition of Done'unu tutar.
 > Her oturum başında bu dosyayı oku.
@@ -7,9 +7,9 @@
 
 ## Mevcut Sprint
 
-**Sprint 1 — Core API**
+**Sprint 1 - Core API**
 **Süre:** Hafta 3-4 (2026-05-12 → 2026-06-08)
-**Status:** Devam ediyor — 5/8 PR merged (PR #3-#7). Sırada PR #8 (AI + /v1/usage), PR #9 (Stripe + signup), PR #10 (Sonnet 4.6, opsiyonel).
+**Status:** Devam ediyor. PR #8 şişmemesi için 8.1, 8.2, 8.3 olarak bölündü; sırada PR #9 (Stripe + signup), PR #10 (Sonnet 4.6, opsiyonel).
 **Versiyon hedefi:** v0.2.0-alpha (auth + ilk endpoint'ler)
 
 ---
@@ -26,29 +26,30 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 - [x] `app/main.py` structured logging + Sentry hooks (Sprint 0'da yapıldı)
 - [x] Async DB session dependency (Sprint 0'da yapıldı)
-- [x] Error handler middleware (`BorsaDataError` → JSON envelope) — PR #3
+- [x] Error handler middleware (`BorsaDataError` → JSON envelope) - PR #3
 - [x] CORS middleware (config-driven allowlist) (Sprint 0'da yapıldı)
 - [ ] OpenAPI metadata + tag'ler (her endpoint PR'ında inkremental)
 
 ### B. Auth + Rate Limit + Usage Tracking
 
-- [x] User, ApiKey, Subscription, ApiUsage modelleri + migration — PR #4a (`b4bcb2d`)
-- [x] API key generation flow (secrets.token_urlsafe(32) + bcrypt) — PR #4b (`a3dae58`)
-- [x] `middleware/auth.py` API key bcrypt hash compare — PR #5 (`2ae17b2`)
-- [x] `middleware/rate_limit.py` Redis sliding window per-tier — PR #6 (`0821034`)
-- [ ] `middleware/usage_tracking.py` async batch insert — PR #8'de AI endpoint'lerle birlikte
+- [x] User, ApiKey, Subscription, ApiUsage modelleri + migration - PR #4a (`b4bcb2d`)
+- [x] API key generation flow (secrets.token_urlsafe(32) + bcrypt) - PR #4b (`a3dae58`)
+- [x] `middleware/auth.py` API key bcrypt hash compare - PR #5 (`2ae17b2`)
+- [x] `middleware/rate_limit.py` Redis sliding window per-tier - PR #6 (`0821034`)
+- [x] `middleware/usage_tracking.py` request sonrası per-request insert - PR #8.3 (`a7ba4c6`)
+- [ ] Usage tracking batch insert optimizasyonu - ileride volume artınca ayrı PR
 
 ### C. Endpoint'ler (9 adet)
 
-- [x] `GET /v1/health` — PR #3 (postgres + redis dependency check)
-- [x] `GET /v1/companies` — PR #7 (`ec834c4`)
-- [x] `GET /v1/companies/{ticker}` — PR #7 (`ec834c4`)
-- [x] `GET /v1/kap/notifications` — PR #7 (`ec834c4`, filter + offset paginate, AwareDatetime range, enrichment_status)
-- [x] `GET /v1/kap/notifications/{id}` — PR #7 (`ec834c4`, selectinload enrichment)
-- [ ] `GET /v1/kap/notifications/{id}/summary`
-- [ ] `GET /v1/kap/notifications/{id}/sentiment`
-- [ ] `GET /v1/kap/notifications/{id}/classify`
-- [ ] `GET /v1/usage`
+- [x] `GET /v1/health` - PR #3 (postgres + redis dependency check)
+- [x] `GET /v1/companies` - PR #7 (`ec834c4`)
+- [x] `GET /v1/companies/{ticker}` - PR #7 (`ec834c4`)
+- [x] `GET /v1/kap/notifications` - PR #7 (`ec834c4`, filter + offset paginate, AwareDatetime range, enrichment_status)
+- [x] `GET /v1/kap/notifications/{id}` - PR #7 (`ec834c4`, selectinload enrichment)
+- [x] `GET /v1/kap/notifications/{id}/summary` - PR #8.2 (`f1869c9`)
+- [x] `GET /v1/kap/notifications/{id}/sentiment` - PR #8.2 (`f1869c9`)
+- [x] `GET /v1/kap/notifications/{id}/classify` - PR #8.2 (`f1869c9`)
+- [x] `GET /v1/usage` - PR #8.3 (`a7ba4c6`)
 
 ### D. Stripe Entegrasyonu
 
@@ -93,19 +94,22 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 
 - 2026-05-14: Sprint 1 erken başladı (Sprint 0 follow-up bug fix PR #2 ile pipeline doğrulandıktan sonra)
 - 2026-05-26: Originally planned Sprint 1 start (12 günlük buffer kullanıldı)
+- 2026-05-17: PR #8 üç parçaya bölündü: 8.1 AI enqueue pipeline, 8.2 stored AI result endpoint'leri, 8.3 usage tracking + `/v1/usage`.
 
 ## PR Dilimleme Planı
 
 Sprint 1 scope'u tek PR'a sığmaz (CLAUDE.md 2.3: max 400 satır). Sıra:
 
-1. **PR #3 — FastAPI scaffolding** ✅ (error handler + /v1/health)
-2. **PR #4 — Auth models + bcrypt + key generation utility** (User, ApiKey, Subscription, ApiUsage tabloları + migration 002)
-3. **PR #5 — Auth middleware** (API key bcrypt compare, tests)
-4. **PR #6 — Rate limit middleware** (Redis sliding window, tests with fakeredis)
-5. **PR #7 — Read endpoints** ✅ (companies + kap notifications list/detail) — squash merge `ec834c4`
-6. **PR #8 — AI endpoints** (summary/sentiment/classify) + GET /v1/usage + usage_tracking middleware
-7. **PR #9 — Stripe** (services/billing + webhook + signup flow)
-8. **PR #10 — Sonnet 4.6 ek modeli** (optional ayrı PR — costs.py pricing eklemesi)
+1. **PR #3 - FastAPI scaffolding** ✅ (error handler + /v1/health)
+2. **PR #4 - Auth models + bcrypt + key generation utility** (User, ApiKey, Subscription, ApiUsage tabloları + migration 002)
+3. **PR #5 - Auth middleware** (API key bcrypt compare, tests)
+4. **PR #6 - Rate limit middleware** (Redis sliding window, tests with fakeredis)
+5. **PR #7 - Read endpoints** ✅ (companies + kap notifications list/detail) - squash merge `ec834c4`
+6. **PR #8.1 - AI enqueue pipeline** (pending/failed enrichment claim + Celery Beat enqueue) - hazır `e055254`
+7. **PR #8.2 - AI result endpoints** (summary/sentiment/classify stored enrichment read) - hazır `f1869c9`
+8. **PR #8.3 - Usage tracking** (`middleware/usage_tracking.py` + `GET /v1/usage`) - hazır `a7ba4c6`
+9. **PR #9 - Stripe** (services/billing + webhook + signup flow)
+10. **PR #10 - Sonnet 4.6 ek modeli** (optional ayrı PR, costs.py pricing eklemesi)
 
 Her PR ayrı CI, ayrı review, daha hızlı feedback.
 
@@ -113,7 +117,7 @@ Her PR ayrı CI, ayrı review, daha hızlı feedback.
 
 ## Geçmiş Sprint Özetleri
 
-### Sprint 0 — Foundation (TAMAM, 2026-05-12 → 2026-05-14)
+### Sprint 0 - Foundation (TAMAM, 2026-05-12 → 2026-05-14)
 
 `feat/sprint-0-foundation` PR #1 squash merge edildi `c373c1f`. 36 commit, 75 unit test + 15 integration test, %62 coverage, lint/format/mypy strict yeşil.
 

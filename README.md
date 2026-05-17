@@ -632,6 +632,28 @@ X-RateLimit-Reset: 1714521600
 
 Limit aşıldığında `429 Too Many Requests`.
 
+### Usage Reporting
+
+`GET /v1/usage` authenticated kullanıcı için UTC gün başlangıcından itibaren kullanım özetini döndürür. Usage kaydı response tamamlandıktan sonra yazıldığı için `/v1/usage` cevabı kendi request'ini saymaz.
+
+```json
+{
+  "data": {
+    "period": "today_utc",
+    "requests": 42,
+    "tokens": 1200,
+    "by_endpoint": [
+      {
+        "endpoint": "/v1/kap/notifications",
+        "requests": 30,
+        "tokens": 0
+      }
+    ]
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
+
 ### Standart Datetime + Para
 
 - Datetime: ISO 8601, UTC (`2026-05-10T14:23:00Z`)
@@ -688,9 +710,9 @@ Limit aşıldığında `429 Too Many Requests`.
 
 ---
 
-### 🟢 Sprint 1 — Core API (Hafta 3-4)
+### 🟢 Sprint 1 - Core API (Hafta 3-4)
 
-**Hedef:** Auth, rate limit, ilk 5 endpoint canlı.
+**Hedef:** Auth, rate limit, usage tracking ve 9 Core API endpoint'i canlı.
 
 #### Görevler
 
@@ -701,20 +723,21 @@ Limit aşıldığında `429 Too Many Requests`.
 - [ ] Error handler middleware
 
 **Auth + Rate Limit**
-- [ ] `middleware/auth.py` — API key validation (bcrypt hash compare)
-- [ ] `middleware/rate_limit.py` — Redis sliding window
-- [ ] `middleware/usage_tracking.py` — async batch insert
+- [x] `middleware/auth.py` - API key validation (bcrypt hash compare)
+- [x] `middleware/rate_limit.py` - Redis sliding window
+- [x] `middleware/usage_tracking.py` - request sonrası per-request insert
+- [ ] Usage tracking batch insert optimizasyonu - volume artınca ayrı PR
 
 **Endpoints**
-- [ ] `GET /v1/health`
-- [ ] `GET /v1/companies`
-- [ ] `GET /v1/companies/{ticker}`
-- [ ] `GET /v1/kap/notifications` (filter + paginate)
-- [ ] `GET /v1/kap/notifications/{id}`
-- [ ] `GET /v1/kap/notifications/{id}/summary`
-- [ ] `GET /v1/kap/notifications/{id}/sentiment`
-- [ ] `GET /v1/kap/notifications/{id}/classify`
-- [ ] `GET /v1/usage`
+- [x] `GET /v1/health`
+- [x] `GET /v1/companies`
+- [x] `GET /v1/companies/{ticker}`
+- [x] `GET /v1/kap/notifications` (filter + paginate)
+- [x] `GET /v1/kap/notifications/{id}`
+- [x] `GET /v1/kap/notifications/{id}/summary`
+- [x] `GET /v1/kap/notifications/{id}/sentiment`
+- [x] `GET /v1/kap/notifications/{id}/classify`
+- [x] `GET /v1/usage`
 
 **Stripe Entegrasyonu**
 - [ ] Stripe Products + Prices oluştur (4 tier)
