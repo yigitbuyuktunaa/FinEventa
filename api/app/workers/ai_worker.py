@@ -185,6 +185,17 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
             )
             return {"status": "failed", "reason": "notification_not_found"}
 
+        # Prefer content; fall back to subject. Do not pay for empty AI calls.
+        input_text: str = (notification.content or notification.subject or "").strip()
+        if not input_text:
+            logger.warning(
+                "ai_worker_empty_content",
+                notification_id=notification_id,
+            )
+            await notification_repo.mark_enrichment_status(notification_id, "failed")
+            await session.commit()
+            return {"status": "failed", "reason": "empty_content"}
+
         # --- Mark as in-progress -----------------------------------------
         # Written before the AI calls so that a crashed worker leaves the row
         # in 'processing' rather than 'pending', making orphaned tasks visible.
@@ -193,9 +204,6 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
 
         # --- AI calls -------------------------------------------------------
         enricher = build_enricher_from_settings()
-
-        # Prefer content; fall back to subject so we always pass a non-empty string.
-        input_text: str = notification.content or notification.subject or ""
 
         try:
             summary = await enricher.summarize(input_text)

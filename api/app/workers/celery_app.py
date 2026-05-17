@@ -38,7 +38,6 @@ celery_app.conf.update(
     # delivery: if the worker dies mid-task the message goes back to the queue.
     task_acks_late=True,
     task_reject_on_worker_lost=True,
-    # Fetch up to 4 tasks ahead per worker process.
-    # Keep low: AI tasks are IO-bound + retryable, not CPU-bound.
-    worker_prefetch_multiplier=4,
+    # AI tasks can spend 10s+ in provider calls; avoid hoarding queued jobs.
+    worker_prefetch_multiplier=1,
 )
