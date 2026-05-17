@@ -15,8 +15,13 @@ Usage:
 
 import asyncio
 import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import KapNotification
 from app.db.repositories.kap import KapEnrichmentRepository, KapNotificationRepository
 from app.db.session import AsyncSessionFactory
 from app.exceptions import MissingAPIKeyError
@@ -25,6 +30,18 @@ from app.utils.logging import get_logger
 from app.workers.celery_app import celery_app
 
 logger = get_logger(__name__)
+
+DEFAULT_ENQUEUE_LIMIT: int = 50
+MAX_ENQUEUE_LIMIT: int = 500
+
+
+@dataclass(frozen=True)
+class EnqueuePendingResult:
+    """Result payload for a pending-enrichment enqueue batch."""
+
+    status: str
+    enqueued: int
+    notification_ids: list[int]
 
 
 @celery_app.task(  # type: ignore[untyped-decorator]
@@ -50,6 +67,93 @@ def enrich_notification(self: Any, notification_id: int) -> dict[str, Any]:
         Raises self.retry() on retryable failures.
     """
     return asyncio.run(_enrich_async(self, notification_id))
+
+
+@celery_app.task(  # type: ignore[untyped-decorator]
+    bind=True,
+    name="enqueue_pending_enrichments",
+)
+def enqueue_pending_enrichments(
+    _self: Any,
+    limit: int = DEFAULT_ENQUEUE_LIMIT,
+) -> dict[str, Any]:
+    """Claim pending/failed notifications and enqueue individual enrichment tasks.
+
+    This task is intended to be run periodically by Celery Beat.  It does not
+    perform AI calls itself; it only moves eligible rows to processing and
+    dispatches enrich_notification tasks.
+    """
+    result = asyncio.run(
+        _enqueue_pending_enrichments_async(
+            limit=limit,
+            enqueue_notification=_enqueue_enrich_notification,
+        )
+    )
+    return asdict(result)
+
+
+def _enqueue_enrich_notification(notification_id: int) -> None:
+    """Dispatch a single enrichment task through Celery."""
+    enrich_notification.delay(notification_id=notification_id)
+
+
+async def _enqueue_pending_enrichments_async(
+    *,
+    limit: int,
+    enqueue_notification: Callable[[int], object],
+) -> EnqueuePendingResult:
+    """Async implementation for enqueue_pending_enrichments.
+
+    The DB transaction stays open until all enqueue calls have succeeded.  If
+    dispatching to the broker fails, the status claim rolls back and rows remain
+    eligible for the next scheduler run.
+    """
+    if limit <= 0 or limit > MAX_ENQUEUE_LIMIT:
+        raise ValueError(f"limit must be between 1 and {MAX_ENQUEUE_LIMIT}, got {limit}")
+
+    async with AsyncSessionFactory() as session:
+        notification_ids = await _enqueue_pending_enrichments_for_session(
+            session=session,
+            limit=limit,
+            enqueue_notification=enqueue_notification,
+        )
+
+    logger.info(
+        "ai_pending_enrichments_enqueued",
+        enqueued=len(notification_ids),
+        notification_ids=notification_ids,
+    )
+    return EnqueuePendingResult(
+        status="ok",
+        enqueued=len(notification_ids),
+        notification_ids=notification_ids,
+    )
+
+
+async def _enqueue_pending_enrichments_for_session(
+    *,
+    session: AsyncSession,
+    limit: int,
+    enqueue_notification: Callable[[int], object],
+) -> list[int]:
+    """Claim rows in a provided session and enqueue enrichment tasks.
+
+    Kept separate from _enqueue_pending_enrichments_async so integration tests
+    can reuse the same DB fixture session instead of opening a second engine.
+    """
+    repo = KapNotificationRepository(session)
+    notifications: list[KapNotification] = await repo.claim_pending_enrichment(limit=limit)
+    notification_ids = [notification.id for notification in notifications]
+
+    try:
+        for notification_id in notification_ids:
+            enqueue_notification(notification_id)
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+    return notification_ids
 
 
 async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:

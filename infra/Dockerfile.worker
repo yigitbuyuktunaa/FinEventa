@@ -39,4 +39,6 @@ USER appuser
 
 # app.workers.celery_app will be created by backend-dev in Sprint 0.
 # The -A target must match the Celery app instance location.
-CMD ["celery", "-A", "app.workers.celery_app", "worker", "-l", "info", "--concurrency", "4"]
+# Beat runs inside the single MVP worker process so pending AI enrichment jobs
+# are enqueued without a separate scheduler service.
+CMD ["celery", "-A", "app.workers.celery_app", "worker", "-B", "-l", "info", "--concurrency", "4"]

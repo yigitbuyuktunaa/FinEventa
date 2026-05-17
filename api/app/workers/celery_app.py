@@ -26,6 +26,13 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    beat_schedule={
+        "enqueue-pending-enrichments-every-minute": {
+            "task": "enqueue_pending_enrichments",
+            "schedule": 60.0,
+            "kwargs": {"limit": 50},
+        },
+    },
     # Acknowledge the task only after it finishes (not on receipt).
     # Combined with task_reject_on_worker_lost this guarantees at-least-once
     # delivery: if the worker dies mid-task the message goes back to the queue.
