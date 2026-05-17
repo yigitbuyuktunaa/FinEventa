@@ -20,6 +20,14 @@ class UsageAggregate(TypedDict):
     tokens: int
 
 
+class UsageEndpointAggregate(TypedDict):
+    """Return type for endpoint-level usage aggregates."""
+
+    endpoint: str
+    requests: int
+    tokens: int
+
+
 class ApiUsageRepository:
     """Data access layer for the api_usage table."""
 
@@ -99,3 +107,32 @@ class ApiUsageRepository:
         result = await self._session.execute(stmt)
         row = result.one()
         return UsageAggregate(requests=int(row.requests), tokens=int(row.tokens))
+
+    async def aggregate_by_endpoint_today(self, user_id: int) -> list[UsageEndpointAggregate]:
+        """Return today's request/token totals grouped by endpoint for a user."""
+        today_start = datetime.now(UTC).replace(
+            hour=0, minute=0, second=0, microsecond=0, tzinfo=None
+        )
+        stmt = (
+            select(
+                ApiUsage.endpoint.label("endpoint"),
+                func.count(ApiUsage.id).label("requests"),
+                func.coalesce(func.sum(ApiUsage.tokens_consumed), 0).label("tokens"),
+            )
+            .join(ApiKey, ApiUsage.api_key_id == ApiKey.id)
+            .where(
+                ApiKey.user_id == user_id,
+                ApiUsage.called_at >= today_start,
+            )
+            .group_by(ApiUsage.endpoint)
+            .order_by(func.count(ApiUsage.id).desc(), ApiUsage.endpoint.asc())
+        )
+        result = await self._session.execute(stmt)
+        return [
+            UsageEndpointAggregate(
+                endpoint=row.endpoint,
+                requests=int(row.requests),
+                tokens=int(row.tokens),
+            )
+            for row in result.all()
+        ]

@@ -17,7 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.core.redis import close_redis_pool, create_redis_client
 from app.middleware.error_handler import register_exception_handlers
-from app.routers import ai, companies, health, kap
+from app.middleware.usage_tracking import UsageTrackingMiddleware
+from app.routers import ai, companies, health, kap, usage
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -80,6 +81,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(UsageTrackingMiddleware)
 
 register_exception_handlers(app)
 
@@ -87,3 +89,4 @@ app.include_router(health.router)
 app.include_router(ai.router, prefix="/v1")
 app.include_router(companies.router, prefix="/v1")
 app.include_router(kap.router, prefix="/v1")
+app.include_router(usage.router, prefix="/v1")
