@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import sentry_sdk
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
@@ -82,8 +83,9 @@ async def record_usage(
             api_key_id=ctx.api_key_id,
             endpoint=endpoint,
             status_code=status_code,
-            error=str(exc),
+            error_type=type(exc).__name__,
         )
+        sentry_sdk.capture_exception(exc)
 
 
 class UsageTrackingMiddleware(BaseHTTPMiddleware):

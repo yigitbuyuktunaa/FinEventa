@@ -73,7 +73,7 @@ class ApiUsageRepository:
         if window_seconds <= 0:
             raise ValueError(f"window_seconds must be positive, got {window_seconds}")
 
-        cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=window_seconds)
+        cutoff = datetime.now(UTC) - timedelta(seconds=window_seconds)
         stmt = select(func.count()).where(
             ApiUsage.api_key_id == api_key_id,
             ApiUsage.called_at >= cutoff,
@@ -90,9 +90,7 @@ class ApiUsageRepository:
         Returns {"requests": int, "tokens": int} where tokens is the sum of
         tokens_consumed (NULL rows count as 0).
         """
-        today_start = datetime.now(UTC).replace(
-            hour=0, minute=0, second=0, microsecond=0, tzinfo=None
-        )
+        today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         stmt = (
             select(
                 func.count(ApiUsage.id).label("requests"),
@@ -110,9 +108,7 @@ class ApiUsageRepository:
 
     async def aggregate_by_endpoint_today(self, user_id: int) -> list[UsageEndpointAggregate]:
         """Return today's request/token totals grouped by endpoint for a user."""
-        today_start = datetime.now(UTC).replace(
-            hour=0, minute=0, second=0, microsecond=0, tzinfo=None
-        )
+        today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         stmt = (
             select(
                 ApiUsage.endpoint.label("endpoint"),
