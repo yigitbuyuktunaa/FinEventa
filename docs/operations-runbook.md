@@ -144,13 +144,13 @@ Sprint 3'te bunu Grafana/Prometheus'a bağlayacağız.
 
 ## Redis Down İncident Yanıtı
 
-**Davranış:** Rate limit + auth + usage tracking fail-open'a düşer.
+**Davranış:** Sadece rate limit etkilenir. Auth Postgres üzerinden çalışıyor, usage tracking Postgres'e yazıyor — ikisi de Redis bağımsız.
 
-- Auth: aslında Redis'e bağımlı değil (Postgres okur), etkilenmez
-- Rate limit: fail-open → kullanıcılar geçici sınırsız istek atabilir
-- Usage tracking: fail-open → o süreçteki istekler usage'a yazılmaz
+- **Auth:** etkilenmez (ApiKey lookup Postgres)
+- **Rate limit:** fail-open → swallow + Sentry capture + log warning + request geçer. Kullanıcılar geçici sınırsız istek atabilir; bilinçli karar (CLAUDE.md fail-open + maliyet koruması, hizmet kesintisi değil)
+- **Usage tracking:** etkilenmez (ApiUsage insert Postgres'e)
 
-Sentry'de `redis_rate_limit_failed_open` ve `usage_tracking_record_failed` warning'leri patlar.
+Sentry'de fail-open path'leri için warning'ler patlar (rate limit handler'da `sentry_sdk.capture_exception(exc)`).
 
 ### Adımlar
 

@@ -139,7 +139,7 @@ curl http://localhost:8000/v1/health
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "environment": "development",
   "dependencies": {
     "postgres": { "status": "ok", "detail": null },
@@ -296,13 +296,12 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "fetched_at": "2026-05-10T14:23:42Z",
     "enrichment_status": "done",
     "enrichment": {
+      "notification_id": 12345,
       "summary_tr": "Akbank'ın olağan genel kurulu...",
       "summary_en": "Akbank held its AGM...",
       "sentiment_score": 0.65,
       "category": "yönetim",
-      "importance": "medium",
-      "ai_model": "claude-haiku-4-5-20251001",
-      "processed_at": "2026-05-10T14:25:11Z"
+      "importance": "medium"
     }
   },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
@@ -311,7 +310,7 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 
 `enrichment` null olabilir (status `pending`/`processing`/`failed` ise).
 
-`enrichment.ai_cost_usd` ve `enrichment.prompt_version` API'de **expose edilmez** (internal observability field'ları).
+`enrichment.ai_model`, `enrichment.ai_cost_usd`, `enrichment.prompt_version` ve `enrichment.processed_at` API'de **expose edilmez** (internal observability field'ları, DB'de tutuluyor ama public schema dışı). Bu liste `KapEnrichmentResponseSchema`'da kayıt altında.
 
 Yok: `404 not_found`.
 
@@ -360,12 +359,13 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "notification_id": 12345,
     "summary_tr": "Akbank'ın olağan genel kurulu 10 Mayıs'ta yapıldı; 2025 yılı için 4.20 TL nakit temettü kararı alındı.",
     "summary_en": "Akbank held its AGM on May 10, deciding on a 4.20 TL cash dividend for FY2025.",
-    "ai_model": "claude-haiku-4-5-20251001",
     "processed_at": "2026-05-10T14:25:11Z"
   },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
 }
 ```
+
+`ai_model` API'de expose edilmez (PR #13'te public response'tan kaldırıldı, internal observability field'ı).
 
 ---
 
@@ -378,7 +378,6 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
   "data": {
     "notification_id": 12345,
     "sentiment_score": 0.65,
-    "ai_model": "claude-haiku-4-5-20251001",
     "processed_at": "2026-05-10T14:25:11Z"
   },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
@@ -399,7 +398,6 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "notification_id": 12345,
     "category": "yönetim",
     "importance": "medium",
-    "ai_model": "claude-haiku-4-5-20251001",
     "processed_at": "2026-05-10T14:25:11Z"
   },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
@@ -428,7 +426,7 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "period_start": "2026-05-18T00:00:00+00:00",
     "period_end":   "2026-05-19T00:00:00+00:00",
     "requests": 142,
-    "tokens": 12450,
+    "tokens": 0,
     "by_endpoint": [
       {
         "endpoint": "/v1/kap/notifications",
@@ -438,7 +436,7 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
       {
         "endpoint": "/v1/kap/notifications/{notification_id}/summary",
         "requests": 53,
-        "tokens": 12450
+        "tokens": 0
       }
     ]
   },
@@ -449,11 +447,15 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 Önemli:
 
 - `period_start`/`period_end` UTC midnight'lar; aralık half-open ([start, end))
-- `requests`/`tokens` UsageTrackingMiddleware tarafından her authenticated istek sonrası yazılır
-- Tokens sadece AI endpoint'lerinde dolu, diğerlerinde 0
+- `requests` UsageTrackingMiddleware tarafından her authenticated istek sonrası yazılır
 - **`/v1/usage`'in kendi çağrısı bu cevapta sayılmaz** çünkü kayıt response döndükten sonra yazılıyor
 
-Tokenization: `tokens_consumed` route handler tarafından `request.state.tokens_consumed` üzerine `int` olarak basıldığında usage tracking middleware bunu okur. AI endpoint'lerinde bu field DB'den okunan `kap_enrichments.ai_cost_usd`'den hesaplanmaz; gerçek token sayısı `kap_enrichments`'te kalır, API cevabında expose edilmez.
+Tokens davranışı (Sprint 1 sonu):
+
+- `tokens_consumed` opsiyonel bir field. Route handler `request.state.tokens_consumed`'a `int` basarsa middleware bunu okur ve DB'ye yazar
+- Şu anki Sprint 1 endpoint'lerinden **hiçbiri bu field'ı basmıyor.** AI read endpoint'leri DB'deki stored result'ı okur, runtime AI çağrısı yapmaz → token tüketmez
+- Dolayısıyla pratikte `/v1/usage` cevabında `tokens` ve `by_endpoint[*].tokens` her zaman `0`
+- Mekanizma ileride live AI çağrısı yapan endpoint eklendiğinde (örn. on-demand re-enrich) kullanılmak üzere yerinde duruyor. O zaman bu döküman güncellenecek.
 
 ---
 
