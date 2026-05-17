@@ -640,6 +640,8 @@ Limit aşıldığında `429 Too Many Requests`.
 {
   "data": {
     "period": "today_utc",
+    "period_start": "2026-05-17T00:00:00Z",
+    "period_end": "2026-05-18T00:00:00Z",
     "requests": 42,
     "tokens": 1200,
     "by_endpoint": [

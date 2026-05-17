@@ -1,9 +1,9 @@
 """API usage tracking middleware."""
 
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import Any
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from typing import Any, cast
 
 import sentry_sdk
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,11 +12,13 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.db.repositories.api_usage import ApiUsageRepository
-from app.db.session import AsyncSessionFactory, get_session
+from app.db.session import AsyncSessionFactory
 from app.middleware.auth import AuthContext
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+UsageSessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 def _route_template(request: Request) -> str:
@@ -34,22 +36,12 @@ def _tokens_consumed(request: Request) -> int | None:
     return value if isinstance(value, int) and value >= 0 else None
 
 
-@asynccontextmanager
-async def _usage_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """Yield a DB session, honoring test overrides for get_session when present."""
-    overrides = getattr(request.app, "dependency_overrides", {})
-    provider = overrides.get(get_session)
-    if provider is not None:
-        generator = provider()
-        session = await anext(generator)
-        try:
-            yield session
-        finally:
-            await generator.aclose()
-        return
-
-    async with AsyncSessionFactory() as session:
-        yield session
+def _usage_session_factory(request: Request) -> UsageSessionFactory:
+    """Return the usage tracking session factory for this app instance."""
+    provider = getattr(request.app.state, "usage_session_factory", None)
+    if callable(provider):
+        return cast(UsageSessionFactory, provider)
+    return cast(UsageSessionFactory, AsyncSessionFactory)
 
 
 async def record_usage(
@@ -67,7 +59,7 @@ async def record_usage(
     tokens_consumed = _tokens_consumed(request)
 
     try:
-        async with _usage_session(request) as session:
+        async with _usage_session_factory(request)() as session:
             repo = ApiUsageRepository(session)
             await repo.record(
                 api_key_id=ctx.api_key_id,

@@ -235,8 +235,11 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
                 error=str(exc),
                 exc_info=True,
             )
-            await notification_repo.mark_enrichment_status(notification_id, "failed")
-            await session.commit()
+            current_retries = int(getattr(getattr(task, "request", None), "retries", 0))
+            max_retries = int(getattr(task, "max_retries", 0) or 0)
+            if current_retries >= max_retries:
+                await notification_repo.mark_enrichment_status(notification_id, "failed")
+                await session.commit()
             raise task.retry(exc=exc) from exc
 
         # --- Cost breakdown log (cost dashboard signal) -------------------

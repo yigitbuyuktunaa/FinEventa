@@ -8,10 +8,37 @@ function, so no Redis broker or real AI provider is used.
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import KapNotification
-from app.workers.ai_worker import _enqueue_pending_enrichments_for_session
+from app.workers.ai_worker import _enqueue_pending_enrichments_for_session, _enrich_async
+
+
+class RetryRequestedError(Exception):
+    """Raised by the fake Celery task when retry() is requested."""
+
+
+class _FakeRetryTask:
+    max_retries = 3
+
+    def __init__(self, retries: int) -> None:
+        self.request = type("Request", (), {"retries": retries})()
+        self.retry_exc: Exception | None = None
+
+    def retry(self, *, exc: Exception) -> None:
+        self.retry_exc = exc
+        raise RetryRequestedError from exc
+
+
+class _FailingEnricher:
+    async def summarize(self, _text: str) -> object:
+        raise RuntimeError("ai provider down")
+
+    async def sentiment(self, _text: str) -> object:
+        raise AssertionError("sentiment should not be called after summarize fails")
+
+    async def classify(self, _text: str) -> object:
+        raise AssertionError("classify should not be called after summarize fails")
 
 
 async def _statuses_by_kap_id(
@@ -21,6 +48,17 @@ async def _statuses_by_kap_id(
         select(KapNotification.kap_id, KapNotification.enrichment_status)
     )
     return dict(result.all())
+
+
+async def _status_by_notification_id(
+    session: AsyncSession,
+    notification_id: int,
+) -> str:
+    session.expire_all()
+    result = await session.execute(
+        select(KapNotification.enrichment_status).where(KapNotification.id == notification_id)
+    )
+    return result.scalar_one()
 
 
 @pytest.mark.integration
@@ -104,3 +142,51 @@ async def test_enqueue_pending_enrichments_rolls_back_claim_when_enqueue_fails(
 
     after = await _statuses_by_kap_id(db_session)
     assert after == before
+
+
+@pytest.mark.integration
+async def test_enrich_async_keeps_processing_status_when_retry_remains(
+    db_session: AsyncSession,
+    seeded_notifications: list[KapNotification],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    notification_id = next(row.id for row in seeded_notifications if row.kap_id == "KAP-002")
+    session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    monkeypatch.setattr("app.workers.ai_worker.AsyncSessionFactory", session_factory)
+    monkeypatch.setattr(
+        "app.workers.ai_worker.build_enricher_from_settings",
+        lambda: _FailingEnricher(),
+    )
+    task = _FakeRetryTask(retries=0)
+
+    # Act / Assert
+    with pytest.raises(RetryRequestedError):
+        await _enrich_async(task, notification_id)
+
+    assert isinstance(task.retry_exc, RuntimeError)
+    assert await _status_by_notification_id(db_session, notification_id) == "processing"
+
+
+@pytest.mark.integration
+async def test_enrich_async_marks_failed_when_final_retry_fails(
+    db_session: AsyncSession,
+    seeded_notifications: list[KapNotification],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    notification_id = next(row.id for row in seeded_notifications if row.kap_id == "KAP-002")
+    session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    monkeypatch.setattr("app.workers.ai_worker.AsyncSessionFactory", session_factory)
+    monkeypatch.setattr(
+        "app.workers.ai_worker.build_enricher_from_settings",
+        lambda: _FailingEnricher(),
+    )
+    task = _FakeRetryTask(retries=3)
+
+    # Act / Assert
+    with pytest.raises(RetryRequestedError):
+        await _enrich_async(task, notification_id)
+
+    assert isinstance(task.retry_exc, RuntimeError)
+    assert await _status_by_notification_id(db_session, notification_id) == "failed"

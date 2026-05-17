@@ -1,5 +1,7 @@
 """Router for API usage reporting."""
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,11 +26,23 @@ async def get_usage(
 ) -> Envelope[UsageTodayResponseSchema]:
     """Return current user's usage totals since UTC midnight."""
     repo = ApiUsageRepository(session)
-    aggregate = await repo.aggregate_cost_by_user_today(ctx.user_id)
-    by_endpoint = await repo.aggregate_by_endpoint_today(ctx.user_id)
+    period_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    period_end = period_start + timedelta(days=1)
+    aggregate = await repo.aggregate_cost_by_user_today(
+        ctx.user_id,
+        period_start=period_start,
+        period_end=period_end,
+    )
+    by_endpoint = await repo.aggregate_by_endpoint_today(
+        ctx.user_id,
+        period_start=period_start,
+        period_end=period_end,
+    )
     return Envelope(
         data=UsageTodayResponseSchema(
             period="today_utc",
+            period_start=period_start,
+            period_end=period_end,
             requests=aggregate["requests"],
             tokens=aggregate["tokens"],
             by_endpoint=[

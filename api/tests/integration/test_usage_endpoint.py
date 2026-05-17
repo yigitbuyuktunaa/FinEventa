@@ -1,5 +1,7 @@
 """Integration tests for usage tracking and /v1/usage."""
 
+from datetime import datetime
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -92,6 +94,12 @@ async def test_get_usage_returns_today_aggregate_for_authenticated_user(
     assert "pagination" not in body
     data = body["data"]
     assert data["period"] == "today_utc"
+    period_start = datetime.fromisoformat(data["period_start"].replace("Z", "+00:00"))
+    period_end = datetime.fromisoformat(data["period_end"].replace("Z", "+00:00"))
+    assert period_start.hour == 0
+    assert period_start.minute == 0
+    assert period_start.second == 0
+    assert (period_end - period_start).total_seconds() == 86_400
     assert data["requests"] == 2
     assert data["tokens"] == 123
 
