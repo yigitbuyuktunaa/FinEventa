@@ -43,8 +43,8 @@ async def test_get_summary_returns_stored_summary_when_enrichment_exists(
     assert data["notification_id"] == notification_id
     assert data["summary_tr"] == "Akbank Q1 ozeti."
     assert data["summary_en"] == "Akbank Q1 summary."
-    assert data["prompt_version"] == "v1"
     assert data["processed_at"] is not None
+    assert "prompt_version" not in data
     assert "ai_cost_usd" not in data
     assert "ai_model" not in data
 
@@ -72,8 +72,8 @@ async def test_get_sentiment_returns_stored_sentiment_when_enrichment_exists(
     data = response.json()["data"]
     assert data["notification_id"] == notification_id
     assert data["sentiment_score"] == 0.75
-    assert data["prompt_version"] == "v1"
     assert data["processed_at"] is not None
+    assert "prompt_version" not in data
     assert "summary_tr" not in data
     assert "category" not in data
 
@@ -102,14 +102,14 @@ async def test_get_classify_returns_stored_classification_when_enrichment_exists
     assert data["notification_id"] == notification_id
     assert data["category"] == "financial_results"
     assert data["importance"] == "high"
-    assert data["prompt_version"] == "v1"
     assert data["processed_at"] is not None
+    assert "prompt_version" not in data
     assert "summary_tr" not in data
     assert "sentiment_score" not in data
 
 
 @pytest.mark.integration
-async def test_get_summary_returns_409_when_enrichment_is_not_ready(
+async def test_get_summary_returns_202_when_enrichment_is_not_ready(
     real_app_client: AsyncClient,
     seeded_api_key: tuple[str, ApiKey],
     seeded_notifications: list[KapNotification],
@@ -127,10 +127,41 @@ async def test_get_summary_returns_409_when_enrichment_is_not_ready(
     )
 
     # Assert
-    assert response.status_code == 409
+    assert response.status_code == 202
+    body = response.json()
+    assert "error" not in body
+    assert body["disclaimer"] != ""
+    assert "pagination" not in body
+
+    data = body["data"]
+    assert data["notification_id"] == notification_id
+    assert data["status"] == "pending"
+    assert "not ready" in data["message"]
+
+
+@pytest.mark.integration
+async def test_get_summary_returns_502_when_enrichment_failed(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    seeded_notifications: list[KapNotification],
+    db_session: AsyncSession,
+) -> None:
+    # Arrange -- KAP-003 has failed enrichment status and no enrichment row.
+    full_key, _ = seeded_api_key
+    notification_id = _notification_id(seeded_notifications, "KAP-003")
+    db_session.expire_all()
+
+    # Act
+    response = await real_app_client.get(
+        f"/v1/kap/notifications/{notification_id}/summary",
+        headers=_auth_headers(full_key),
+    )
+
+    # Assert
+    assert response.status_code == 502
     error = response.json()["error"]
-    assert error["code"] == "conflict"
-    assert "not ready" in error["message"]
+    assert error["code"] == "upstream_error"
+    assert "failed" in error["message"]
 
 
 @pytest.mark.integration

@@ -1,6 +1,18 @@
 """Pydantic response schemas for AI enrichment result endpoints."""
 
+from typing import Literal
+
 from pydantic import AwareDatetime, BaseModel, ConfigDict
+
+
+class EnrichmentPendingResponseSchema(BaseModel):
+    """Public pending view for an unprocessed KAP notification."""
+
+    model_config = ConfigDict(frozen=True)
+
+    notification_id: int
+    status: Literal["pending", "processing"]
+    message: str
 
 
 class SummaryResponseSchema(BaseModel):
@@ -11,7 +23,6 @@ class SummaryResponseSchema(BaseModel):
     notification_id: int
     summary_tr: str | None
     summary_en: str | None
-    prompt_version: str | None
     processed_at: AwareDatetime
 
 
@@ -22,7 +33,6 @@ class SentimentResponseSchema(BaseModel):
 
     notification_id: int
     sentiment_score: float | None
-    prompt_version: str | None
     processed_at: AwareDatetime
 
 
@@ -34,5 +44,4 @@ class ClassifyResponseSchema(BaseModel):
     notification_id: int
     category: str | None
     importance: str | None
-    prompt_version: str | None
     processed_at: AwareDatetime
