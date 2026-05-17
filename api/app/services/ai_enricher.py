@@ -576,7 +576,7 @@ def build_enricher_from_settings() -> AIEnricher:
     )
 
 
-def get_call_timestamp_ms() -> int:
+def _get_call_timestamp_ms() -> int:
     """Return the current time as integer milliseconds since epoch.
 
     Used for duration_ms logging inside the worker.

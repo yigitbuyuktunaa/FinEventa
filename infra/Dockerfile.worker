@@ -37,7 +37,6 @@ RUN chown -R appuser:appgroup /app
 
 USER appuser
 
-# app.workers.celery_app will be created by backend-dev in Sprint 0.
 # The -A target must match the Celery app instance location.
 # Beat runs inside the single MVP worker process so pending AI enrichment jobs
 # are enqueued without a separate scheduler service.

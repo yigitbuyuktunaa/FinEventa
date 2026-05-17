@@ -9,7 +9,7 @@
 
 **Sprint 1 - Core API**
 **Süre:** Hafta 3-4 (2026-05-12 → 2026-06-08)
-**Status:** Devam ediyor. PR #8 şişmemesi için 8.1, 8.2, 8.3 olarak bölündü; sırada PR #9 (Stripe + signup), PR #10 (Sonnet 4.6, opsiyonel).
+**Status:** Devam ediyor. PR #8 üç parça olarak merge edildi (#12, #13, #14); PR #8 cleanup follow-up açılıyor. Sırada PR #9 (Stripe + signup), PR #10 (Sonnet 4.6, opsiyonel).
 **Versiyon hedefi:** v0.2.0-alpha (auth + ilk endpoint'ler)
 
 ---
@@ -36,7 +36,7 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 - [x] API key generation flow (secrets.token_urlsafe(32) + bcrypt) - PR #4b (`a3dae58`)
 - [x] `middleware/auth.py` API key bcrypt hash compare - PR #5 (`2ae17b2`)
 - [x] `middleware/rate_limit.py` Redis sliding window per-tier - PR #6 (`0821034`)
-- [x] `middleware/usage_tracking.py` request sonrası per-request insert - PR #8.3 (`a7ba4c6`)
+- [x] `middleware/usage_tracking.py` request sonrası per-request insert - PR #14 (`19f94c1`)
 - [ ] Usage tracking batch insert optimizasyonu - ileride volume artınca ayrı PR
 
 ### C. Endpoint'ler (9 adet)
@@ -46,10 +46,10 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 - [x] `GET /v1/companies/{ticker}` - PR #7 (`ec834c4`)
 - [x] `GET /v1/kap/notifications` - PR #7 (`ec834c4`, filter + offset paginate, AwareDatetime range, enrichment_status)
 - [x] `GET /v1/kap/notifications/{id}` - PR #7 (`ec834c4`, selectinload enrichment)
-- [x] `GET /v1/kap/notifications/{id}/summary` - PR #8.2 (`f1869c9`)
-- [x] `GET /v1/kap/notifications/{id}/sentiment` - PR #8.2 (`f1869c9`)
-- [x] `GET /v1/kap/notifications/{id}/classify` - PR #8.2 (`f1869c9`)
-- [x] `GET /v1/usage` - PR #8.3 (`a7ba4c6`)
+- [x] `GET /v1/kap/notifications/{id}/summary` - PR #13 (`b11923e`)
+- [x] `GET /v1/kap/notifications/{id}/sentiment` - PR #13 (`b11923e`)
+- [x] `GET /v1/kap/notifications/{id}/classify` - PR #13 (`b11923e`)
+- [x] `GET /v1/usage` - PR #14 (`19f94c1`)
 
 ### D. Stripe Entegrasyonu
 
@@ -95,6 +95,7 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 - 2026-05-14: Sprint 1 erken başladı (Sprint 0 follow-up bug fix PR #2 ile pipeline doğrulandıktan sonra)
 - 2026-05-26: Originally planned Sprint 1 start (12 günlük buffer kullanıldı)
 - 2026-05-17: PR #8 üç parçaya bölündü: 8.1 AI enqueue pipeline, 8.2 stored AI result endpoint'leri, 8.3 usage tracking + `/v1/usage`.
+- 2026-05-17: PR #8 parçaları merge edildi: #12 AI enqueue pipeline, #13 AI result endpoint'leri, #14 usage tracking. Cleanup follow-up kalan P2/P3 borçları kapatıyor.
 
 ## PR Dilimleme Planı
 
@@ -105,11 +106,12 @@ Sprint 1 scope'u tek PR'a sığmaz (CLAUDE.md 2.3: max 400 satır). Sıra:
 3. **PR #5 - Auth middleware** (API key bcrypt compare, tests)
 4. **PR #6 - Rate limit middleware** (Redis sliding window, tests with fakeredis)
 5. **PR #7 - Read endpoints** ✅ (companies + kap notifications list/detail) - squash merge `ec834c4`
-6. **PR #8.1 - AI enqueue pipeline** (pending/failed enrichment claim + Celery Beat enqueue) - hazır `e055254`
-7. **PR #8.2 - AI result endpoints** (summary/sentiment/classify stored enrichment read) - hazır `f1869c9`
-8. **PR #8.3 - Usage tracking** (`middleware/usage_tracking.py` + `GET /v1/usage`) - hazır `a7ba4c6`
-9. **PR #9 - Stripe** (services/billing + webhook + signup flow)
-10. **PR #10 - Sonnet 4.6 ek modeli** (optional ayrı PR, costs.py pricing eklemesi)
+6. **PR #8.1 - AI enqueue pipeline** ✅ - PR #12 squash merge `fde4d3b`
+7. **PR #8.2 - AI result endpoints** ✅ - PR #13 squash merge `b11923e`
+8. **PR #8.3 - Usage tracking** ✅ - PR #14 squash merge `19f94c1`
+9. **PR #8 cleanup - Sprint 1 follow-up** (PR #8 audit P2/P3 cleanup)
+10. **PR #9 - Stripe** (services/billing + webhook + signup flow)
+11. **PR #10 - Sonnet 4.6 ek modeli** (optional ayrı PR, costs.py pricing eklemesi)
 
 Her PR ayrı CI, ayrı review, daha hızlı feedback.
 

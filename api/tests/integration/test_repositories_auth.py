@@ -12,13 +12,14 @@ create_all before every test), so there is no inter-test state.
 Test naming convention: test_<subject>_<expected_outcome>_when_<condition>
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import User
+from app.db.models import ApiUsage, User
 from app.db.repositories.api_keys import ApiKeyRepository
 from app.db.repositories.api_usage import ApiUsageRepository
 from app.db.repositories.subscriptions import SubscriptionRepository
@@ -671,7 +672,10 @@ async def test_record_inserts_usage_row(
     await db_session.commit()
     usage_repo = ApiUsageRepository(db_session)
 
-    count_before = await usage_repo.count_by_key_in_window(key.id, window_seconds=60)
+    count_before_result = await db_session.execute(
+        select(func.count(ApiUsage.id)).where(ApiUsage.api_key_id == key.id)
+    )
+    count_before = count_before_result.scalar_one()
 
     # Act
     await usage_repo.record(
@@ -683,108 +687,11 @@ async def test_record_inserts_usage_row(
     await db_session.commit()
 
     # Assert -- exactly one new row inserted
-    count_after = await usage_repo.count_by_key_in_window(key.id, window_seconds=60)
+    count_after_result = await db_session.execute(
+        select(func.count(ApiUsage.id)).where(ApiUsage.api_key_id == key.id)
+    )
+    count_after = count_after_result.scalar_one()
     assert count_after == count_before + 1
-
-
-@pytest.mark.integration
-async def test_count_by_key_in_window_returns_count_within_window(
-    db_session: AsyncSession,
-) -> None:
-    # Arrange
-    user = await _insert_user(db_session)
-    key_repo = ApiKeyRepository(db_session)
-    key = await key_repo.create(
-        user_id=user.id,
-        key_prefix="bdt_wintest0000",
-        key_hash=_FAKE_HASH,
-        name="Window Test Key",
-        tier="free",
-    )
-    await db_session.commit()
-    usage_repo = ApiUsageRepository(db_session)
-
-    # Insert 3 records within the window
-    for _ in range(3):
-        await usage_repo.record(
-            api_key_id=key.id,
-            endpoint="/v1/kap/notifications",
-            status_code=200,
-            latency_ms=20,
-        )
-    await db_session.commit()
-
-    # Act
-    count = await usage_repo.count_by_key_in_window(key.id, window_seconds=60)
-
-    # Assert
-    assert count == 3
-
-
-@pytest.mark.integration
-async def test_count_by_key_in_window_excludes_records_outside_window(
-    db_session: AsyncSession,
-) -> None:
-    # Arrange -- insert a row with called_at in the past (beyond window)
-    from sqlalchemy import update
-
-    from app.db.models import ApiUsage
-
-    user = await _insert_user(db_session)
-    key_repo = ApiKeyRepository(db_session)
-    key = await key_repo.create(
-        user_id=user.id,
-        key_prefix="bdt_oldtest0000",
-        key_hash=_FAKE_HASH,
-        name="Old Record Key",
-        tier="free",
-    )
-    await db_session.commit()
-    usage_repo = ApiUsageRepository(db_session)
-
-    # Insert one record and then backdate it to 2 minutes ago (> 60s window)
-    await usage_repo.record(
-        api_key_id=key.id,
-        endpoint="/v1/kap/notifications",
-        status_code=200,
-        latency_ms=10,
-    )
-    await db_session.flush()
-    two_minutes_ago = datetime.now(UTC) - timedelta(seconds=120)
-    await db_session.execute(
-        update(ApiUsage).where(ApiUsage.api_key_id == key.id).values(called_at=two_minutes_ago)
-    )
-    await db_session.commit()
-
-    # Act -- 60-second window should not include the 2-minute-old row
-    count = await usage_repo.count_by_key_in_window(key.id, window_seconds=60)
-
-    # Assert
-    assert count == 0
-
-
-@pytest.mark.integration
-async def test_count_by_key_in_window_returns_zero_when_no_calls_in_window(
-    db_session: AsyncSession,
-) -> None:
-    # Arrange -- a key that has never been used
-    user = await _insert_user(db_session)
-    key_repo = ApiKeyRepository(db_session)
-    key = await key_repo.create(
-        user_id=user.id,
-        key_prefix="bdt_unused00000",
-        key_hash=_FAKE_HASH,
-        name="Unused Key",
-        tier="free",
-    )
-    await db_session.commit()
-    usage_repo = ApiUsageRepository(db_session)
-
-    # Act
-    count = await usage_repo.count_by_key_in_window(key.id, window_seconds=60)
-
-    # Assert
-    assert count == 0
 
 
 @pytest.mark.integration

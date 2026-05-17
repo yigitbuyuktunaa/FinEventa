@@ -19,6 +19,7 @@ also function-scoped.
 
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
 import pytest_asyncio
@@ -463,11 +464,18 @@ async def real_app_client(
     async def _override_session() -> AsyncGenerator[AsyncSession, None]:
         yield db_session
 
+    @asynccontextmanager
+    async def _usage_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
     _app.dependency_overrides[_get_session] = _override_session
+    _app.state.usage_session_factory = _usage_session
     _app.state.redis = real_redis
 
-    transport = ASGITransport(app=_app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-
-    _app.dependency_overrides.clear()
+    try:
+        transport = ASGITransport(app=_app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+    finally:
+        _app.dependency_overrides.clear()
+        del _app.state.usage_session_factory

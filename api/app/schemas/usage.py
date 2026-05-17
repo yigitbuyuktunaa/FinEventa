@@ -1,6 +1,8 @@
 """Pydantic schemas for usage reporting endpoints."""
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 
 class UsageEndpointBreakdownSchema(BaseModel):
@@ -18,7 +20,9 @@ class UsageTodayResponseSchema(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    period: str
+    period: Literal["today_utc"]
+    period_start: AwareDatetime
+    period_end: AwareDatetime
     requests: int
     tokens: int
     by_endpoint: list[UsageEndpointBreakdownSchema]

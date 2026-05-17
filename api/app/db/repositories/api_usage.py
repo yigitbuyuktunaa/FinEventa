@@ -57,32 +57,14 @@ class ApiUsageRepository:
         self._session.add(row)
         await self._session.flush()
 
-    async def count_by_key_in_window(
+    async def aggregate_cost_by_user_today(
         self,
-        api_key_id: int,
-        window_seconds: int,
-    ) -> int:
-        """Return the number of requests made by an API key in the last N seconds.
-
-        Used by the rate limiting middleware to enforce per-minute (or per-hour)
-        sliding-window limits without a Redis round-trip when Redis is cold.
-
-        window_seconds is always positive; a non-positive value raises ValueError
-        so callers cannot accidentally query the entire table.
-        """
-        if window_seconds <= 0:
-            raise ValueError(f"window_seconds must be positive, got {window_seconds}")
-
-        cutoff = datetime.now(UTC) - timedelta(seconds=window_seconds)
-        stmt = select(func.count()).where(
-            ApiUsage.api_key_id == api_key_id,
-            ApiUsage.called_at >= cutoff,
-        )
-        result = await self._session.execute(stmt)
-        return result.scalar_one()
-
-    async def aggregate_cost_by_user_today(self, user_id: int) -> UsageAggregate:
-        """Return today's total requests and tokens consumed across all of a user's keys.
+        user_id: int,
+        *,
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
+    ) -> UsageAggregate:
+        """Return UTC-day request and token totals across all of a user's keys.
 
         Joins api_usage -> api_keys to filter by user_id.  The window is
         midnight UTC today to now, matching the billing cycle.
@@ -90,7 +72,10 @@ class ApiUsageRepository:
         Returns {"requests": int, "tokens": int} where tokens is the sum of
         tokens_consumed (NULL rows count as 0).
         """
-        today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        today_start = period_start or datetime.now(UTC).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        today_end = period_end or today_start + timedelta(days=1)
         stmt = (
             select(
                 func.count(ApiUsage.id).label("requests"),
@@ -100,15 +85,25 @@ class ApiUsageRepository:
             .where(
                 ApiKey.user_id == user_id,
                 ApiUsage.called_at >= today_start,
+                ApiUsage.called_at < today_end,
             )
         )
         result = await self._session.execute(stmt)
         row = result.one()
         return UsageAggregate(requests=int(row.requests), tokens=int(row.tokens))
 
-    async def aggregate_by_endpoint_today(self, user_id: int) -> list[UsageEndpointAggregate]:
-        """Return today's request/token totals grouped by endpoint for a user."""
-        today_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    async def aggregate_by_endpoint_today(
+        self,
+        user_id: int,
+        *,
+        period_start: datetime | None = None,
+        period_end: datetime | None = None,
+    ) -> list[UsageEndpointAggregate]:
+        """Return UTC-day request/token totals grouped by endpoint for a user."""
+        today_start = period_start or datetime.now(UTC).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        today_end = period_end or today_start + timedelta(days=1)
         stmt = (
             select(
                 ApiUsage.endpoint.label("endpoint"),
@@ -119,6 +114,7 @@ class ApiUsageRepository:
             .where(
                 ApiKey.user_id == user_id,
                 ApiUsage.called_at >= today_start,
+                ApiUsage.called_at < today_end,
             )
             .group_by(ApiUsage.endpoint)
             .order_by(func.count(ApiUsage.id).desc(), ApiUsage.endpoint.asc())
