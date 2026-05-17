@@ -750,7 +750,7 @@ async def test_count_by_key_in_window_excludes_records_outside_window(
         latency_ms=10,
     )
     await db_session.flush()
-    two_minutes_ago = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=120)
+    two_minutes_ago = datetime.now(UTC) - timedelta(seconds=120)
     await db_session.execute(
         update(ApiUsage).where(ApiUsage.api_key_id == key.id).values(called_at=two_minutes_ago)
     )
