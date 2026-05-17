@@ -41,10 +41,10 @@ FastAPI app ayağa kalkıyor, API key auth çalışıyor, rate limit Redis slidi
 ### C. Endpoint'ler (9 adet)
 
 - [x] `GET /v1/health` — PR #3 (postgres + redis dependency check)
-- [ ] `GET /v1/companies`
-- [ ] `GET /v1/companies/{ticker}`
-- [ ] `GET /v1/kap/notifications` (filter + paginate)
-- [ ] `GET /v1/kap/notifications/{id}`
+- [x] `GET /v1/companies` — PR #7 (`ec834c4`)
+- [x] `GET /v1/companies/{ticker}` — PR #7 (`ec834c4`)
+- [x] `GET /v1/kap/notifications` — PR #7 (`ec834c4`, filter + offset paginate, AwareDatetime range, enrichment_status)
+- [x] `GET /v1/kap/notifications/{id}` — PR #7 (`ec834c4`, selectinload enrichment)
 - [ ] `GET /v1/kap/notifications/{id}/summary`
 - [ ] `GET /v1/kap/notifications/{id}/sentiment`
 - [ ] `GET /v1/kap/notifications/{id}/classify`
@@ -102,8 +102,8 @@ Sprint 1 scope'u tek PR'a sığmaz (CLAUDE.md 2.3: max 400 satır). Sıra:
 2. **PR #4 — Auth models + bcrypt + key generation utility** (User, ApiKey, Subscription, ApiUsage tabloları + migration 002)
 3. **PR #5 — Auth middleware** (API key bcrypt compare, tests)
 4. **PR #6 — Rate limit middleware** (Redis sliding window, tests with fakeredis)
-5. **PR #7 — Read endpoints** (companies + kap notifications list/detail)
-6. **PR #8 — AI endpoints** (summary/sentiment/classify) + GET /v1/usage
+5. **PR #7 — Read endpoints** ✅ (companies + kap notifications list/detail) — squash merge `ec834c4`
+6. **PR #8 — AI endpoints** (summary/sentiment/classify) + GET /v1/usage + usage_tracking middleware
 7. **PR #9 — Stripe** (services/billing + webhook + signup flow)
 8. **PR #10 — Sonnet 4.6 ek modeli** (optional ayrı PR — costs.py pricing eklemesi)
 
