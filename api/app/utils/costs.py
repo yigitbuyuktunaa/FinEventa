@@ -10,6 +10,11 @@ do not silently overwrite, cost history in DB must remain interpretable.
 HAIKU_INPUT_COST_PER_MTOK: float = 0.80  # USD per million input tokens
 HAIKU_OUTPUT_COST_PER_MTOK: float = 4.00  # USD per million output tokens
 
+# Claude Sonnet 4.6 pricing (claude-sonnet-4-6)
+# Source: https://www.anthropic.com/claude/sonnet (verified May 2026, unchanged from 4.5)
+SONNET_4_6_INPUT_COST_PER_MTOK: float = 3.00
+SONNET_4_6_OUTPUT_COST_PER_MTOK: float = 15.00
+
 # GPT-4o mini pricing (gpt-4o-mini)
 # Source: https://openai.com/api/pricing/ (verified May 2026)
 GPT_4O_MINI_INPUT_COST_PER_MTOK: float = 0.15
@@ -20,6 +25,7 @@ GPT_4O_MINI_OUTPUT_COST_PER_MTOK: float = 0.60
 # names inside business logic.
 MODEL_PRICING_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-haiku-4-5-20251001": (HAIKU_INPUT_COST_PER_MTOK, HAIKU_OUTPUT_COST_PER_MTOK),
+    "claude-sonnet-4-6": (SONNET_4_6_INPUT_COST_PER_MTOK, SONNET_4_6_OUTPUT_COST_PER_MTOK),
     "gpt-4o-mini": (GPT_4O_MINI_INPUT_COST_PER_MTOK, GPT_4O_MINI_OUTPUT_COST_PER_MTOK),
 }
 
