@@ -8,8 +8,8 @@
 ## Mevcut Sprint
 
 **Sprint 1 — Core API**
-**Süre:** Hafta 3-4 (2026-05-26 → 2026-06-08)
-**Status:** Henüz başlamadı, Yiğit onayı bekleniyor
+**Süre:** Hafta 3-4 (2026-05-12 → 2026-06-08)
+**Status:** Devam ediyor — 5/8 PR merged (PR #3-#7). Sırada PR #8 (AI + /v1/usage), PR #9 (Stripe + signup), PR #10 (Sonnet 4.6, opsiyonel).
 **Versiyon hedefi:** v0.2.0-alpha (auth + ilk endpoint'ler)
 
 ---
