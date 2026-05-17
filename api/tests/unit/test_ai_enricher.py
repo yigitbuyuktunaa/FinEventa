@@ -18,8 +18,12 @@ from app.services.ai_enricher import AIEnricher, AISummaryResult
 from app.utils.costs import (
     HAIKU_INPUT_COST_PER_MTOK,
     HAIKU_OUTPUT_COST_PER_MTOK,
+    SONNET_4_6_INPUT_COST_PER_MTOK,
+    SONNET_4_6_OUTPUT_COST_PER_MTOK,
     calculate_cost_usd,
 )
+
+_DEFAULT_TEST_MODEL = "claude-haiku-4-5-20251001"
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -30,10 +34,12 @@ _PROMPTS_DIR = Path(__file__).parent.parent.parent / "app" / "prompts"
 
 def _make_enricher(
     mock_anthropic: MagicMock | None = None,
+    primary_model: str = _DEFAULT_TEST_MODEL,
 ) -> AIEnricher:
     """Return an AIEnricher backed by a mock Anthropic client."""
     return AIEnricher(
         anthropic_client=mock_anthropic,
+        primary_model=primary_model,
         openai_client=None,
         prompts_dir=_PROMPTS_DIR,
     )
@@ -87,6 +93,22 @@ def test_cost_calculation_returns_zero_when_both_token_counts_are_zero() -> None
 
     # Assert
     assert result == 0.0
+
+
+@pytest.mark.unit
+def test_cost_calculation_uses_sonnet_4_6_pricing_when_model_is_sonnet() -> None:
+    # Arrange
+    input_tokens = 1000
+    output_tokens = 500
+
+    # Act
+    result = calculate_cost_usd(input_tokens, output_tokens, model="claude-sonnet-4-6")
+
+    # Assert
+    expected_input = (input_tokens / 1_000_000) * SONNET_4_6_INPUT_COST_PER_MTOK
+    expected_output = (output_tokens / 1_000_000) * SONNET_4_6_OUTPUT_COST_PER_MTOK
+    expected = round(expected_input + expected_output, 6)
+    assert result == expected
 
 
 @pytest.mark.unit
@@ -193,6 +215,7 @@ async def test_summarize_raises_missing_api_key_error_when_both_clients_are_none
     # Arrange
     enricher = AIEnricher(
         anthropic_client=None,
+        primary_model=_DEFAULT_TEST_MODEL,
         openai_client=None,
         prompts_dir=_PROMPTS_DIR,
     )
@@ -429,6 +452,25 @@ def test_parse_json_strips_markdown_code_fence_without_language_tag() -> None:
 # ---------------------------------------------------------------------------
 # Cost calculation integration (enricher level)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_summarize_uses_configured_primary_model_for_anthropic_call() -> None:
+    # Arrange -- Sonnet 4.6 as configured primary model
+    client = _build_anthropic_mock(
+        text='{"summary_tr": "Özet", "summary_en": "Summary"}',
+    )
+    enricher = _make_enricher(client, primary_model="claude-sonnet-4-6")
+
+    # Act
+    result = await enricher.summarize("Test content")
+
+    # Assert -- Anthropic SDK called with the configured model
+    call_kwargs = client.messages.create.call_args.kwargs
+    assert call_kwargs["model"] == "claude-sonnet-4-6"
+    # Result records the same model and prices via Sonnet table
+    assert result.model == "claude-sonnet-4-6"
+    assert result.cost_usd == calculate_cost_usd(100, 50, model="claude-sonnet-4-6")
 
 
 @pytest.mark.unit

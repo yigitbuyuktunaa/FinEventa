@@ -37,8 +37,9 @@ except ImportError:  # pragma: no cover
 
 logger = get_logger(__name__)
 
-# Model identifiers
-ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
+# OpenAI failover model is a separate config concern; the Anthropic primary
+# model is passed in through the constructor so callers can swap models via
+# settings without touching this file.
 OPENAI_FAILOVER_MODEL: str = "gpt-4o-mini"
 
 # Per-call timeout in seconds (CLAUDE.md 4.2)
@@ -114,11 +115,13 @@ class AIEnricher:
     def __init__(
         self,
         anthropic_client: AsyncAnthropic | None,
+        primary_model: str,
         openai_client: "AsyncOpenAI | None" = None,
         prompts_dir: Path | None = None,
     ) -> None:
         self._anthropic = anthropic_client
         self._openai = openai_client
+        self._primary_model = primary_model
         self._prompts_dir = prompts_dir if prompts_dir is not None else _PROMPTS_DEFAULT_DIR
 
     # ------------------------------------------------------------------
@@ -325,7 +328,7 @@ class AIEnricher:
                     max_tokens=max_tokens,
                     call_label=call_label,
                 )
-                return result, ANTHROPIC_MODEL
+                return result, self._primary_model
             except (TimeoutError, anthropic.APIError) as exc:
                 logger.warning(
                     "ai_anthropic_failed_falling_over_to_openai",
@@ -365,7 +368,7 @@ class AIEnricher:
             try:
                 response = await asyncio.wait_for(
                     self._anthropic.messages.create(
-                        model=ANTHROPIC_MODEL,
+                        model=self._primary_model,
                         max_tokens=max_tokens,
                         messages=[{"role": "user", "content": user_message}],
                     ),
@@ -572,6 +575,7 @@ def build_enricher_from_settings() -> AIEnricher:
     settings = get_settings()
     return AIEnricher(
         anthropic_client=build_anthropic_client(settings.ANTHROPIC_API_KEY),
+        primary_model=settings.AI_PRIMARY_MODEL,
         openai_client=build_openai_client(settings.OPENAI_API_KEY),
     )
 

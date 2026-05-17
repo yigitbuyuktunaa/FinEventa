@@ -1,6 +1,7 @@
 """Unit tests for app.config.Settings -- focus on env-var parsing edge cases."""
 
 import pytest
+from pydantic import ValidationError
 
 from app.config import Settings, get_settings
 
@@ -73,3 +74,38 @@ def test_cors_allowed_origins_falls_back_to_default_when_env_unset(
         "http://localhost:3000",
         "http://localhost:5173",
     ]
+
+
+@pytest.mark.unit
+def test_ai_primary_model_defaults_to_haiku_when_env_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.delenv("AI_PRIMARY_MODEL", raising=False)
+
+    settings = Settings()  # type: ignore[call-arg]
+
+    assert settings.AI_PRIMARY_MODEL == "claude-haiku-4-5-20251001"
+
+
+@pytest.mark.unit
+def test_ai_primary_model_accepts_registered_sonnet_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("AI_PRIMARY_MODEL", "claude-sonnet-4-6")
+
+    settings = Settings()  # type: ignore[call-arg]
+
+    assert settings.AI_PRIMARY_MODEL == "claude-sonnet-4-6"
+
+
+@pytest.mark.unit
+def test_ai_primary_model_rejects_unregistered_model_at_boot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("AI_PRIMARY_MODEL", "claude-fictional-99")
+
+    with pytest.raises(ValidationError, match="not registered in MODEL_PRICING_PER_MTOK"):
+        Settings()  # type: ignore[call-arg]
