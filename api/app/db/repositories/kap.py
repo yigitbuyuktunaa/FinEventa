@@ -178,6 +178,39 @@ class KapNotificationRepository:
         result = await self._session.execute(stmt)
         return list(result.scalars().all())
 
+    async def claim_pending_enrichment(self, limit: int) -> list[KapNotification]:
+        """Atomically claim pending/failed notifications for AI enrichment.
+
+        Rows are selected oldest-first using FOR UPDATE SKIP LOCKED, then marked
+        as processing before they are returned.  The caller owns the commit.
+        This prevents two scheduler runs from enqueueing the same notification
+        while still allowing concurrent workers to claim disjoint batches.
+        """
+        if limit <= 0:
+            raise ValueError(f"limit must be positive, got {limit}")
+
+        id_stmt = (
+            select(KapNotification.id)
+            .where(KapNotification.enrichment_status.in_(["pending", "failed"]))
+            .order_by(KapNotification.published_at.asc(), KapNotification.id.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        id_result = await self._session.execute(id_stmt)
+        notification_ids = list(id_result.scalars().all())
+        if not notification_ids:
+            return []
+
+        stmt = (
+            update(KapNotification)
+            .where(KapNotification.id.in_(notification_ids))
+            .values(enrichment_status="processing")
+            .returning(KapNotification)
+        )
+        result = await self._session.execute(stmt)
+        rows = list(result.scalars().all())
+        return sorted(rows, key=lambda n: (n.published_at, n.id))
+
     async def upsert(
         self,
         kap_id: str,

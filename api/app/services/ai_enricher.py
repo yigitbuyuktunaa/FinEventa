@@ -357,7 +357,8 @@ class AIEnricher:
             asyncio.TimeoutError: When the call times out after all retries.
             anthropic.APIError:   When Anthropic returns a non-retryable error.
         """
-        assert self._anthropic is not None  # guarded by caller
+        if self._anthropic is None:
+            raise MissingAPIKeyError("Anthropic client is not configured. Set ANTHROPIC_API_KEY.")
 
         last_exc: Exception = RuntimeError("unreachable")
         for attempt in range(MAX_RETRIES):
@@ -395,7 +396,6 @@ class AIEnricher:
                     attempt=attempt + 1,
                     retry_in_seconds=delay,
                 )
-                await asyncio.sleep(delay)
             except anthropic.APIStatusError as exc:
                 # 5xx errors are retried; 4xx (except 429) are not.
                 if exc.status_code >= 500:
@@ -408,7 +408,6 @@ class AIEnricher:
                         status_code=exc.status_code,
                         retry_in_seconds=delay,
                     )
-                    await asyncio.sleep(delay)
                 else:
                     raise
 
@@ -487,7 +486,6 @@ class AIEnricher:
                     attempt=attempt + 1,
                     retry_in_seconds=delay,
                 )
-                await asyncio.sleep(delay)
             except _openai_module.APIStatusError as exc:
                 if exc.status_code >= 500:
                     last_exc = exc
@@ -498,7 +496,6 @@ class AIEnricher:
                         attempt=attempt + 1,
                         status_code=exc.status_code,
                     )
-                    await asyncio.sleep(delay)
                 else:
                     raise
 
