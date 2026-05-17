@@ -1,8 +1,6 @@
 """Pydantic response schemas for KAP notification and enrichment resources."""
 
-from datetime import datetime
-
-from pydantic import BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 
 class KapNotificationResponseSchema(BaseModel):
@@ -14,7 +12,7 @@ class KapNotificationResponseSchema(BaseModel):
     kap_id: str
     ticker: str | None
     subject: str | None
-    published_at: datetime
+    published_at: AwareDatetime
     enrichment_status: str
 
 
@@ -29,3 +27,24 @@ class KapEnrichmentResponseSchema(BaseModel):
     sentiment_score: float | None
     category: str | None
     importance: str | None
+
+
+class KapNotificationDetailResponseSchema(BaseModel):
+    """Detailed view of a KapNotification with its enrichment record.
+
+    raw_html is intentionally excluded -- it is an internal scraper artifact
+    and must never be surfaced to API consumers.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kap_id: str
+    ticker: str | None
+    subject: str | None
+    content: str | None
+    pdf_urls: list[str]
+    published_at: AwareDatetime
+    fetched_at: AwareDatetime
+    enrichment_status: str
+    enrichment: KapEnrichmentResponseSchema | None = None

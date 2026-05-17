@@ -235,3 +235,239 @@ async def rate_limited_client(
         base_url="http://test",
     ) as client:
         yield client
+
+
+# ---------------------------------------------------------------------------
+# Sprint 1 read-endpoint fixtures
+# ---------------------------------------------------------------------------
+
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from app.db.models import Company, KapNotification  # noqa: E402
+from app.db.repositories.companies import CompanyRepository  # noqa: E402
+from app.db.repositories.kap import KapEnrichmentRepository, KapNotificationRepository  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def seeded_companies(db_session: AsyncSession) -> list[Company]:
+    """5 companies across 3 sectors (2 Banking, 1 Transport, 1 Defense, 1 null sector).
+
+    Inserted via upsert so they can be re-created on a fresh schema per test.
+    The caller must NOT commit; this fixture commits internally so rows are
+    visible to require_api_key / require_rate_limit (same session injected via
+    dependency override).
+    """
+    repo = CompanyRepository(db_session)
+    rows = [
+        await repo.upsert(ticker="AKBNK", name="Akbank T.A.S.", sector="Banking", market="Main"),
+        await repo.upsert(ticker="GARAN", name="Garanti BBVA", sector="Banking", market="Main"),
+        await repo.upsert(
+            ticker="THYAO", name="Turk Hava Yollari", sector="Transport", market="Main"
+        ),
+        await repo.upsert(ticker="ASELS", name="Aselsan", sector="Defense", market="Main"),
+        await repo.upsert(ticker="KCHOL", name="Koc Holding", sector=None, market="Main"),
+    ]
+    await db_session.commit()
+    return rows
+
+
+@pytest_asyncio.fixture
+async def seeded_notifications(
+    db_session: AsyncSession,
+    seeded_companies: list[Company],
+) -> list[KapNotification]:
+    """8 notifications across 3 tickers with varied enrichment statuses.
+
+    Distribution:
+      AKBNK: 3 notifications (pending, done, failed)
+      GARAN: 3 notifications (pending, processing, done)
+      THYAO: 2 notifications (pending, done)
+
+    Timestamps are spread 5 days apart so date-range filter tests have
+    unambiguous boundaries.  The first AKBNK notification (status=done) also
+    gets a KapEnrichment record so selectinload eager-loading can be tested.
+    """
+    notif_repo = KapNotificationRepository(db_session)
+    enrich_repo = KapEnrichmentRepository(db_session)
+
+    base_time = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
+
+    rows: list[KapNotification] = []
+
+    # AKBNK: days 0, 1, 2
+    n0 = await notif_repo.upsert(
+        kap_id="KAP-001",
+        ticker="AKBNK",
+        subject="Akbank Q1 Results",
+        content="Quarterly results published.",
+        raw_html="<p>Results</p>",
+        pdf_urls=[],
+        published_at=base_time,
+    )
+    await db_session.flush()
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == n0.id)
+        .values(enrichment_status="done")
+    )
+    rows.append(n0)
+
+    n1 = await notif_repo.upsert(
+        kap_id="KAP-002",
+        ticker="AKBNK",
+        subject="Akbank Dividend",
+        content="Dividend announcement.",
+        raw_html="<p>Div</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=1),
+    )
+    rows.append(n1)  # enrichment_status=pending (default)
+
+    n2 = await notif_repo.upsert(
+        kap_id="KAP-003",
+        ticker="AKBNK",
+        subject="Akbank Board Meeting",
+        content="Board meeting minutes.",
+        raw_html="<p>Board</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=2),
+    )
+    await db_session.flush()
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == n2.id)
+        .values(enrichment_status="failed")
+    )
+    rows.append(n2)
+
+    # GARAN: days 1, 2, 3
+    n3 = await notif_repo.upsert(
+        kap_id="KAP-004",
+        ticker="GARAN",
+        subject="Garanti Stress Test",
+        content="Central bank stress test results.",
+        raw_html="<p>Stress</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=1),
+    )
+    rows.append(n3)  # pending
+
+    n4 = await notif_repo.upsert(
+        kap_id="KAP-005",
+        ticker="GARAN",
+        subject="Garanti AGM Notice",
+        content="AGM notice.",
+        raw_html="<p>AGM</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=2),
+    )
+    await db_session.flush()
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == n4.id)
+        .values(enrichment_status="processing")
+    )
+    rows.append(n4)
+
+    n5 = await notif_repo.upsert(
+        kap_id="KAP-006",
+        ticker="GARAN",
+        subject="Garanti Capital Raise",
+        content="Capital increase announcement.",
+        raw_html="<p>Cap</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=3),
+    )
+    await db_session.flush()
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == n5.id)
+        .values(enrichment_status="done")
+    )
+    rows.append(n5)
+
+    # THYAO: days 3, 4
+    n6 = await notif_repo.upsert(
+        kap_id="KAP-007",
+        ticker="THYAO",
+        subject="THY Passenger Stats",
+        content="Monthly passenger stats.",
+        raw_html="<p>Pax</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=3),
+    )
+    rows.append(n6)  # pending
+
+    n7 = await notif_repo.upsert(
+        kap_id="KAP-008",
+        ticker="THYAO",
+        subject="THY Fleet Expansion",
+        content="Fleet expansion plan.",
+        raw_html="<p>Fleet</p>",
+        pdf_urls=[],
+        published_at=base_time + timedelta(days=4),
+    )
+    await db_session.flush()
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == n7.id)
+        .values(enrichment_status="done")
+    )
+    rows.append(n7)
+
+    # Commit status updates before adding enrichment record
+    await db_session.commit()
+
+    # Refresh n0 to get its actual id after the upsert RETURNING clause
+    await db_session.refresh(n0)
+
+    # Add enrichment record for n0 (AKBNK Q1, status=done)
+    await enrich_repo.create(
+        notification_id=n0.id,
+        summary_tr="Akbank Q1 ozeti.",
+        summary_en="Akbank Q1 summary.",
+        sentiment_score=0.75,
+        category="financial_results",
+        importance="high",
+        ai_model="claude-haiku-4-5",
+        ai_cost_usd=0.001,
+        prompt_version="v1",
+    )
+    await db_session.commit()
+
+    return rows
+
+
+@pytest_asyncio.fixture
+async def real_app_client(
+    db_session: AsyncSession,
+    real_redis: Redis,
+) -> AsyncGenerator[AsyncClient, None]:
+    """AsyncClient wired to the real app.main.app with DB + Redis overrides.
+
+    get_session is overridden to inject the test session so that seeded rows
+    are visible inside request handlers.  app.state.redis is set to the real
+    Redis fixture so require_rate_limit can read/write sliding-window keys.
+
+    dependency_overrides is always cleared on teardown to avoid leaking into
+    subsequent tests.
+    """
+    from app.db.session import get_session as _get_session
+    from app.main import app as _app
+
+    async def _override_session() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    _app.dependency_overrides[_get_session] = _override_session
+    _app.state.redis = real_redis
+
+    transport = ASGITransport(app=_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+    _app.dependency_overrides.clear()

@@ -17,12 +17,11 @@ Two handlers are installed:
     receives the full exception via sentry_sdk.capture_exception().
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 import sentry_sdk
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.exceptions import BorsaDataError
@@ -67,7 +66,26 @@ async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSON
     )
 
 
+async def validation_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Convert Pydantic/FastAPI RequestValidationError into the standard error envelope."""
+    assert isinstance(exc, RequestValidationError)
+    errors = exc.errors()
+    if errors:
+        first = errors[0]
+        field = ".".join(str(p) for p in first["loc"])
+        msg = first["msg"]
+    else:
+        field = "unknown"
+        msg = "Invalid request."
+    logger.warning("validation_error", field=field, msg=msg)
+    return JSONResponse(
+        status_code=400,
+        content=_envelope("invalid_request", f"Invalid request: {msg}", {"field": field}),
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
-    """Attach the two handlers to a FastAPI instance."""
+    """Attach all exception handlers to a FastAPI instance."""
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(BorsaDataError, borsadata_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

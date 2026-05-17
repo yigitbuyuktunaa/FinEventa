@@ -71,6 +71,9 @@ ignore = [
 # alembic env.py uses a comment-separated import block (by convention) and
 # the noqa comment on Base import is intentional
 "alembic/env.py" = ["I001"]
+# Pydantic generic models must still use Generic[T] subclassing; PEP 695 syntax
+# (UP046) is not compatible with Pydantic BaseModel + Generic in Pydantic v2.
+"app/schemas/pagination.py" = ["UP046"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -143,6 +146,5 @@ omit = [
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
-# Sprint 0: workers, main app, schemas are scaffolded but not yet tested.
-# Raise to 70 in Sprint 1 when endpoint tests are added.
-fail_under = 60
+# Sprint 1: endpoint tests added. Raised from 60.
+fail_under = 70
