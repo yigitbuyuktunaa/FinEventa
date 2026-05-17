@@ -67,7 +67,7 @@ app = FastAPI(
         "BIST KAP notification feed with AI enrichment and financial analysis. "
         "Bu API yatirm tavsiyesi vermez."
     ),
-    version="0.1.0",
+    version="0.2.0",
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
     lifespan=lifespan,
