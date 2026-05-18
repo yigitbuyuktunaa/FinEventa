@@ -1,6 +1,6 @@
 # API Reference
 
-> Sprint 1 sonu itibariyle canlı 9 endpoint'in tam sözleşmesi. Auth, envelope, pagination, error formatları.
+> Sprint 2 itibariyle canlı endpoint'lerin tam sözleşmesi. Auth, envelope, pagination, error formatları.
 > URL base: lokal `http://localhost:8000`, prod `https://api.borsadata.io` (henüz yok).
 
 ---
@@ -15,7 +15,7 @@ Authorization: Bearer bdt_live_<rest>
 
 Key bulunmazsa veya geçersizse `401 invalid_api_key`. Key revoke edilmişse de aynı response.
 
-Self-serve signup henüz yok (Sprint 2 / PR #9). Sprint 1 itibariyle key'ler manuel olarak DB'ye seed ediliyor.
+Self-serve signup henüz yok (Sprint 3 hedefi). Key'ler şimdilik manuel olarak DB'ye seed ediliyor.
 
 ---
 
@@ -139,7 +139,7 @@ curl http://localhost:8000/v1/health
 ```json
 {
   "status": "ok",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "environment": "development",
   "dependencies": {
     "postgres": { "status": "ok", "detail": null },
@@ -252,8 +252,8 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
       "ticker": "AKBNK",
       "subject": "Olağan Genel Kurul Toplantısı Sonucu",
       "published_at": "2026-05-10T14:23:00Z",
-      "fetched_at": "2026-05-10T14:23:42Z",
-      "enrichment_status": "done"
+      "enrichment_status": "done",
+      "source_url": "https://www.kap.org.tr/tr/Bildirim/1234567"
     }
   ],
   "pagination": {
@@ -269,6 +269,28 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 Naive datetime (`?from=2026-05-01T00:00:00`) gönderirsen 400 `invalid_request`. `from >= to` da 400.
 
 `raw_html` ve `content` list response'unda **döndürülmez** (sadece detail endpoint'inde, ve `raw_html` orada da yok).
+
+---
+
+## GET /v1/kap/notifications/latest
+
+Demo/dashboard widget için son bildirimler. Non-paginated, max 50 satır.
+
+Query params:
+
+| Param | Tip | Default | Açıklama |
+|---|---|---|---|
+| `limit` | int | 10 | 1-50 |
+| `ticker` | string | - | Opsiyonel ticker filter |
+| `category` | string | - | Stable category enum filter |
+| `include_pending` | bool | false | Varsayılan sadece `done` enrichment döner |
+
+```bash
+curl -H "Authorization: Bearer bdt_live_xxx" \
+  "http://localhost:8000/v1/kap/notifications/latest?limit=10"
+```
+
+`category` değerleri: `announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
 
 ---
 
@@ -295,12 +317,13 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "published_at": "2026-05-10T14:23:00Z",
     "fetched_at": "2026-05-10T14:23:42Z",
     "enrichment_status": "done",
+    "source_url": "https://www.kap.org.tr/tr/Bildirim/1234567",
     "enrichment": {
       "notification_id": 12345,
       "summary_tr": "Akbank'ın olağan genel kurulu...",
       "summary_en": "Akbank held its AGM...",
       "sentiment_score": 0.65,
-      "category": "yönetim",
+      "category": "management_change",
       "importance": "medium"
     }
   },
@@ -327,6 +350,12 @@ Yok: `404 not_found`.
 | `failed` | yok | **502 Bad Gateway** | `error.code = "upstream_error"` |
 | notification_id yok | — | **404 Not Found** | `error.code = "not_found"` |
 
+202 response header:
+
+```http
+Retry-After: 30
+```
+
 202 response gövdesi:
 
 ```json
@@ -334,7 +363,8 @@ Yok: `404 not_found`.
   "data": {
     "notification_id": 12345,
     "status": "processing",
-    "message": "Notification enrichment is not ready yet."
+    "message": "Notification enrichment is not ready yet.",
+    "retry_after_seconds": 30
   },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
 }
@@ -384,7 +414,7 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 }
 ```
 
-`sentiment_score`: `-1.0` (çok negatif) ile `+1.0` (çok pozitif) arası float, 2 decimal.
+`sentiment_score`: `-1.0` (çok negatif) ile `+1.0` (çok pozitif) arası float, 2 decimal. Bu değer bildirimin metinsel tonunu ifade eder; hisse fiyat beklentisi veya yatırım tavsiyesi değildir.
 
 ---
 
@@ -396,7 +426,7 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 {
   "data": {
     "notification_id": 12345,
-    "category": "yönetim",
+    "category": "management_change",
     "importance": "medium",
     "processed_at": "2026-05-10T14:25:11Z"
   },
@@ -404,9 +434,48 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 }
 ```
 
-`importance`: `"low"` | `"medium"` | `"high"`.
+`importance`: `"low"` | `"medium"` | `"high"`. İş akışı açısından öncelik tahminidir, fiyat etkisi değildir.
 
-`category` serbest string (örn. `"yönetim"`, `"finansal_sonuc"`, `"sermaye_arttirimi"`). Sabit taxonomy henüz yok, AI çıktısına güvenilir.
+`category` stable enum'dur: `announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
+
+---
+
+## GET /internal/status
+
+Internal operational endpoint. Normal API key kabul etmez.
+
+Auth:
+
+```http
+Authorization: Bearer <INTERNAL_ADMIN_TOKEN>
+```
+
+`INTERNAL_ADMIN_TOKEN` env'de set değilse endpoint 404 döner. Yanlış veya eksik token 401 döner.
+
+```json
+{
+  "data": {
+    "last_scrape_at": "2026-05-19T14:23:42Z",
+    "notifications_today": 317,
+    "enrichment_status_counts": {
+      "pending": 12,
+      "processing": 3,
+      "done": 8421,
+      "failed": 1
+    },
+    "dependencies": {
+      "postgres": "ok",
+      "redis": "ok"
+    },
+    "ai_config": {
+      "anthropic_key_present": true,
+      "openai_key_present": false,
+      "primary_model": "claude-haiku-4-5-20251001"
+    }
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
 
 ---
 
@@ -461,7 +530,7 @@ Tokens davranışı (Sprint 1 sonu):
 
 ## Stripe / Billing
 
-Henüz yok. Sprint 2 / PR #9. Webhook endpoint açıldığında bu dosya `POST /v1/webhooks/stripe` bölümü ile güncellenecek.
+Henüz yok. Sprint 3 hedefi. Webhook endpoint açıldığında bu dosya `POST /v1/webhooks/stripe` bölümü ile güncellenecek.
 
 ## WebSocket
 

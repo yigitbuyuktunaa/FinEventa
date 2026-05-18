@@ -1,6 +1,8 @@
 """Pydantic response schemas for KAP notification and enrichment resources."""
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
+
+KAP_BILDIRIM_URL_TEMPLATE: str = "https://www.kap.org.tr/tr/Bildirim/{kap_id}"
 
 
 class KapNotificationResponseSchema(BaseModel):
@@ -14,6 +16,12 @@ class KapNotificationResponseSchema(BaseModel):
     subject: str | None
     published_at: AwareDatetime
     enrichment_status: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def source_url(self) -> str:
+        """Public KAP URL for this notification."""
+        return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
 
 
 class KapEnrichmentResponseSchema(BaseModel):
@@ -48,3 +56,9 @@ class KapNotificationDetailResponseSchema(BaseModel):
     fetched_at: AwareDatetime
     enrichment_status: str
     enrichment: KapEnrichmentResponseSchema | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def source_url(self) -> str:
+        """Public KAP URL for this notification."""
+        return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)

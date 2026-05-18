@@ -16,6 +16,7 @@ degradation, so the worker can log and skip rather than hang).
 """
 
 import asyncio
+import hashlib
 import json
 import time
 from dataclasses import dataclass
@@ -24,8 +25,10 @@ from typing import Any
 
 import anthropic
 from anthropic import AsyncAnthropic
+from pydantic import ValidationError as PydanticValidationError
 
 from app.exceptions import AIParseError, AIUpstreamError, MissingAPIKeyError
+from app.schemas.ai import KAP_CATEGORY_VALUES, AIEnrichmentOutput
 from app.utils.costs import calculate_cost_usd
 from app.utils.logging import get_logger
 
@@ -49,6 +52,7 @@ AI_TIMEOUT_SECONDS: float = 10.0
 MAX_TOKENS_SUMMARY: int = 300
 MAX_TOKENS_SENTIMENT: int = 150
 MAX_TOKENS_CLASSIFY: int = 100
+MAX_TOKENS_ENRICH: int = 700
 
 # Retry configuration
 MAX_RETRIES: int = 3
@@ -100,6 +104,24 @@ class AIClassifyResult:
     prompt_version: str
 
 
+@dataclass(frozen=True)
+class AIEnrichmentResult:
+    """Structured result from the single-call enrich() path."""
+
+    summary_tr: str
+    summary_en: str
+    sentiment_score: float
+    category: str
+    importance: str
+    confidence_score: float
+    tokens_input: int
+    tokens_output: int
+    latency_ms: int
+    cost_usd: float
+    model: str
+    prompt_version: str
+
+
 # ---------------------------------------------------------------------------
 # AIEnricher
 # ---------------------------------------------------------------------------
@@ -133,7 +155,11 @@ class AIEnricher:
         content: str,
         prompt_version: str = "v1",
     ) -> AISummaryResult:
-        """Produce Turkish and English investor summaries for a KAP disclosure.
+        """DEPRECATED in Sprint 2: kept for backward compatibility during
+        single-call enrich() stabilization. Slated for removal in Sprint 3
+        once production-validated. Use enrich() for new call sites.
+
+        Produce Turkish and English investor summaries for a KAP disclosure.
 
         Args:
             content:        Raw disclosure text (content or subject field).
@@ -181,12 +207,66 @@ class AIEnricher:
             prompt_version=prompt_version,
         )
 
+    async def enrich(
+        self,
+        content: str,
+        prompt_version: str = "v1",
+    ) -> AIEnrichmentResult:
+        """Analyze a disclosure with one structured JSON AI call."""
+        prompt = self._load_prompt(f"enrich_{prompt_version}.txt")
+        user_message = prompt.replace("{content}", content)
+        started_ms = int(time.monotonic() * 1000)
+
+        raw, model_used = await self._call_with_failover(
+            user_message=user_message,
+            max_tokens=MAX_TOKENS_ENRICH,
+            call_label="enrich",
+        )
+        latency_ms = int(time.monotonic() * 1000) - started_ms
+        parsed = self._parse_enrichment_output(raw)
+
+        tokens_in = raw.get("tokens_input", 0)
+        tokens_out = raw.get("tokens_output", 0)
+        cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
+
+        logger.info(
+            "ai_enrich_completed",
+            model=model_used,
+            prompt_version=prompt_version,
+            tokens_input=tokens_in,
+            tokens_output=tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=cost,
+            category=parsed.category,
+            importance=parsed.importance,
+            confidence_score=parsed.confidence,
+        )
+
+        return AIEnrichmentResult(
+            summary_tr=parsed.summary_tr,
+            summary_en=parsed.summary_en,
+            sentiment_score=round(parsed.sentiment_score, 2),
+            category=parsed.category,
+            importance=parsed.importance,
+            confidence_score=round(parsed.confidence, 3),
+            tokens_input=tokens_in,
+            tokens_output=tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=cost,
+            model=model_used,
+            prompt_version=prompt_version,
+        )
+
     async def sentiment(
         self,
         content: str,
         prompt_version: str = "v1",
     ) -> AISentimentResult:
-        """Score investor sentiment for a KAP disclosure.
+        """DEPRECATED in Sprint 2: kept for backward compatibility during
+        single-call enrich() stabilization. Slated for removal in Sprint 3
+        once production-validated. Use enrich() for new call sites.
+
+        Score investor sentiment for a KAP disclosure.
 
         Returns:
             AISentimentResult with sentiment_score in [-1.0, 1.0].
@@ -234,9 +314,13 @@ class AIEnricher:
     async def classify(
         self,
         content: str,
-        prompt_version: str = "v1",
+        prompt_version: str = "v2",
     ) -> AIClassifyResult:
-        """Classify a KAP disclosure into a category and importance level.
+        """DEPRECATED in Sprint 2: kept for backward compatibility during
+        single-call enrich() stabilization. Slated for removal in Sprint 3
+        once production-validated. Use enrich() for new call sites.
+
+        Classify a KAP disclosure into a category and importance level.
 
         Returns:
             AIClassifyResult with category and importance strings.
@@ -255,6 +339,11 @@ class AIEnricher:
 
         parsed = self._parse_json(raw, required_keys={"category", "importance"})
 
+        if parsed["category"] not in KAP_CATEGORY_VALUES:
+            raise AIParseError(
+                f"Unexpected category value: '{parsed['category']}'. "
+                f"Must be one of: {', '.join(KAP_CATEGORY_VALUES)}."
+            )
         if parsed["importance"] not in {"low", "medium", "high"}:
             raise AIParseError(
                 f"Unexpected importance value: '{parsed['importance']}'. "
@@ -534,15 +623,37 @@ class AIEnricher:
         try:
             parsed: dict[str, Any] = json.loads(stripped)
         except json.JSONDecodeError as exc:
-            raise AIParseError(f"AI response is not valid JSON. Raw text: {text!r}") from exc
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+            raise AIParseError(f"AI response is not valid JSON. response_hash={digest}") from exc
 
         missing = required_keys - parsed.keys()
         if missing:
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
             raise AIParseError(
-                f"AI response JSON is missing required keys: {sorted(missing)}. Raw text: {text!r}"
+                f"AI response JSON is missing required keys: {sorted(missing)}. "
+                f"response_hash={digest}"
             )
 
         return parsed
+
+    @classmethod
+    def _parse_enrichment_output(cls, raw: dict[str, Any]) -> AIEnrichmentOutput:
+        """Parse and validate the structured single-call enrichment payload."""
+        parsed = cls._parse_json(
+            raw,
+            required_keys={
+                "summary_tr",
+                "summary_en",
+                "sentiment_score",
+                "category",
+                "importance",
+                "confidence",
+            },
+        )
+        try:
+            return AIEnrichmentOutput.model_validate(parsed)
+        except PydanticValidationError as exc:
+            raise AIParseError(f"AI enrichment JSON failed schema validation: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------

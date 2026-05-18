@@ -433,7 +433,7 @@ async def seeded_notifications(
         summary_tr="Akbank Q1 ozeti.",
         summary_en="Akbank Q1 summary.",
         sentiment_score=0.75,
-        category="financial_results",
+        category="financial_report",
         importance="high",
         ai_model="claude-haiku-4-5",
         ai_cost_usd=0.001,

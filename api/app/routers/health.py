@@ -63,7 +63,7 @@ async def health(
     )
     return HealthResponse(
         status=overall,
-        version="0.2.0",
+        version="0.3.0",
         environment=settings.APP_ENV,
         dependencies={"postgres": postgres, "redis": redis_health},
     )

@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.core.redis import close_redis_pool, create_redis_client
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.usage_tracking import UsageTrackingMiddleware
-from app.routers import ai, companies, health, kap, usage
+from app.routers import admin, ai, companies, health, kap, usage
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -67,7 +67,7 @@ app = FastAPI(
         "BIST KAP notification feed with AI enrichment and financial analysis. "
         "Bu API yatirm tavsiyesi vermez."
     ),
-    version="0.2.0",
+    version="0.3.0",
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
     lifespan=lifespan,
@@ -86,6 +86,7 @@ app.add_middleware(UsageTrackingMiddleware)
 register_exception_handlers(app)
 
 app.include_router(health.router)
+app.include_router(admin.router)
 app.include_router(ai.router, prefix="/v1")
 app.include_router(companies.router, prefix="/v1")
 app.include_router(kap.router, prefix="/v1")

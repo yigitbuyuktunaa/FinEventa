@@ -2,7 +2,35 @@
 
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+KapCategory = Literal[
+    "announcement",
+    "dividend",
+    "agm_egm",
+    "management_change",
+    "capital_increase",
+    "financial_report",
+    "material_event",
+    "share_buyback",
+    "related_party",
+    "regulatory",
+    "other",
+]
+
+KAP_CATEGORY_VALUES: tuple[str, ...] = (
+    "announcement",
+    "dividend",
+    "agm_egm",
+    "management_change",
+    "capital_increase",
+    "financial_report",
+    "material_event",
+    "share_buyback",
+    "related_party",
+    "regulatory",
+    "other",
+)
 
 
 class EnrichmentPendingResponseSchema(BaseModel):
@@ -13,6 +41,20 @@ class EnrichmentPendingResponseSchema(BaseModel):
     notification_id: int
     status: Literal["pending", "processing"]
     message: str
+    retry_after_seconds: int = 30
+
+
+class AIEnrichmentOutput(BaseModel):
+    """Validated structured output returned by the single-call AI prompt."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    summary_tr: str = Field(..., min_length=10, max_length=2000)
+    summary_en: str = Field(..., min_length=10, max_length=2000)
+    sentiment_score: float = Field(..., ge=-1.0, le=1.0)
+    category: KapCategory
+    importance: Literal["low", "medium", "high"]
+    confidence: float = Field(..., ge=0.0, le=1.0)
 
 
 class SummaryResponseSchema(BaseModel):
@@ -32,7 +74,13 @@ class SentimentResponseSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     notification_id: int
-    sentiment_score: float | None
+    sentiment_score: float | None = Field(
+        None,
+        description=(
+            "Textual tone score in the disclosure, from -1.0 to 1.0. "
+            "It is not a stock-price forecast or investment advice."
+        ),
+    )
     processed_at: AwareDatetime
 
 
@@ -43,5 +91,10 @@ class ClassifyResponseSchema(BaseModel):
 
     notification_id: int
     category: str | None
-    importance: str | None
+    importance: str | None = Field(
+        None,
+        description=(
+            "Workflow priority estimate for triage. It does not measure expected price impact."
+        ),
+    )
     processed_at: AwareDatetime

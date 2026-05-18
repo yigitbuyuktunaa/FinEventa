@@ -100,7 +100,7 @@ async def test_get_classify_returns_stored_classification_when_enrichment_exists
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["notification_id"] == notification_id
-    assert data["category"] == "financial_results"
+    assert data["category"] == "financial_report"
     assert data["importance"] == "high"
     assert data["processed_at"] is not None
     assert "prompt_version" not in data
@@ -137,6 +137,8 @@ async def test_get_summary_returns_202_when_enrichment_is_not_ready(
     assert data["notification_id"] == notification_id
     assert data["status"] == "pending"
     assert "not ready" in data["message"]
+    assert data["retry_after_seconds"] == 30
+    assert response.headers["Retry-After"] == "30"
 
 
 @pytest.mark.integration

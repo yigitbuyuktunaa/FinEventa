@@ -32,6 +32,11 @@ celery_app.conf.update(
             "schedule": 60.0,
             "kwargs": {"limit": 50},
         },
+        "rescue-orphan-processing-every-five-minutes": {
+            "task": "rescue_orphan_processing",
+            "schedule": 300.0,
+            "kwargs": {"timeout_minutes": 10, "limit": 200},
+        },
     },
     # Acknowledge the task only after it finishes (not on receipt).
     # Combined with task_reject_on_worker_lost this guarantees at-least-once

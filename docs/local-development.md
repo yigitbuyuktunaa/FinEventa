@@ -155,8 +155,8 @@ Bu loop forever çalışır, Ctrl+C ile durur. Sprint 3'te scraper worker'ı Cel
 Key gelince:
 - `failed` satırlar otomatik retry **edilmez**. Manuel reset gerekli:
 
-```sql
-UPDATE kap_notifications SET enrichment_status='pending' WHERE enrichment_status='failed';
+```bash
+docker-compose exec api python scripts/reprocess.py --status failed --limit 100
 ```
 
 Sonraki Beat tetiklenmesinde (`enqueue_pending_enrichments`) pending'ler tekrar dispatch edilir.
@@ -182,7 +182,7 @@ pytest tests/integration/test_kap_endpoints.py -v --tb=long     # tek dosya
 pytest --cov=app --cov-report=term-missing                      # coverage
 ```
 
-Coverage gate `pyproject.toml`'da %70. Sprint 1 sonu fiili coverage %84.
+Coverage gate `pyproject.toml`'da %80. Sprint 2 hedefi %80+ seviyesini korumak.
 
 Test DB lokal Postgres'in `borsadata_test` veritabanını kullanır. `tests/conftest.py` `TEST_DATABASE_URL` env var'ına bakar, set değilse `postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test` default'una düşer. CI'da bu env var docker service tarafından sağlanır.
 
@@ -304,7 +304,7 @@ python3 -c "import secrets; print(f'bdt_live_{secrets.token_urlsafe(32)}')"
 python3 -c "import bcrypt; print(bcrypt.hashpw(b'bdt_live_xxx...', bcrypt.gensalt(rounds=12)).decode())"
 ```
 
-Sonra Postgres'e user + api_key insert (Sprint 2 / signup flow gelene kadar manuel):
+Sonra Postgres'e user + api_key insert (Sprint 3 / signup flow gelene kadar manuel):
 
 ```sql
 INSERT INTO users (email, hashed_password, status)
@@ -329,4 +329,4 @@ curl -H "Authorization: Bearer bdt_live_xxx..." \
   http://localhost:8000/v1/companies?limit=5
 ```
 
-Sprint 2'de `/auth/signup` endpoint'i bu manuel adımı otomatize edecek.
+Sprint 3'te `/auth/signup` endpoint'i bu manuel adımı otomatize edecek.

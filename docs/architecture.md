@@ -139,10 +139,11 @@ while True:
 
 ### AI Worker
 
-İki task var:
+Üç task var:
 
-1. **`enqueue_pending_enrichments`** — Celery Beat tarafından periyodik tetiklenir, pending+failed satırları `processing` claim eder, her biri için `enrich_notification.delay()` dispatch eder
-2. **`enrich_notification`** — Tek bildirim için summary + sentiment + classify; idempotent guard önce `KapEnrichment.get_by_notification_id` çek, varsa skip
+1. **`enqueue_pending_enrichments`** — Celery Beat tarafından periyodik tetiklenir, `pending` satırları `processing` claim eder, her biri için `enrich_notification.delay()` dispatch eder. `failed` satırlar terminaldir ve yalnızca reprocess script'i ile tekrar `pending` yapılır.
+2. **`enrich_notification`** — Tek bildirim için `enrich_v1` structured JSON çağrısı yapar; idempotent guard önce `KapEnrichment.get_by_notification_id` çeker, varsa skip
+3. **`rescue_orphan_processing`** — 5 dakikada bir stale `processing` satırları `pending` durumuna döndürür
 
 ```
                     Beat (cron)
@@ -150,6 +151,8 @@ while True:
                        ▼
         enqueue_pending_enrichments(limit=50)
           │ claim 50 pending row → status='processing'
+          │ processing_started_at=now()
+          │ processing_attempts += 1
           │ for each: enrich_notification.delay(id)
           ▼
          ────────────────────────────────────
@@ -157,8 +160,8 @@ while True:
         │   1. idempotency check             │
         │   2. fetch notification            │
         │   3. mark 'processing'             │
-        │   4. AI calls (summary, sentiment, │
-        │      classify) with retry          │
+        │   4. single AI enrich_v1 call      │
+        │      with retry + failover         │
         │   5. on success: write enrichment, │
         │      mark 'done'                   │
         │   6. on retry-exhausted: 'failed'  │
@@ -171,13 +174,15 @@ Hata senaryoları:
 - Anthropic timeout veya 5xx → retry up to 3, exponential backoff. Tüm retry tükenirse `failed`.
 - Empty content/subject → status `failed`. Para harcamayız.
 - Idempotency: aynı `enrich_notification.delay(id)` ikinci kez tetiklenirse adım 1 skip eder.
+- Worker crash: satır `processing` kalırsa `rescue_orphan_processing` 10 dakika sonra `pending` yapar, `last_error='orphan_recovered'` yazar.
 
 `enrichment_status` durum diyagramı:
 
 ```
    pending ──[worker claim]──> processing ──[ok]──> done
        │                            │
-       │                            └──[max retry]──> failed
+       │                            ├──[max retry]──> failed
+       │                            └──[orphan timeout]──> pending
        │
        └──[scraper re-scrape]──> pending   (status korunur; "processing"u sıfırlamaz çünkü
                                             ON CONFLICT update set'inde enrichment_status yok)
@@ -198,7 +203,7 @@ Hata senaryoları:
 
 ```
 1. Scraper: KAP HTML → KapNotification (raw_html + content + subject, status='pending')
-2. Worker:  AI calls → KapEnrichment (summary_tr, summary_en, sentiment, category, importance, cost)
+2. Worker:  single AI call → KapEnrichment (summary_tr, summary_en, sentiment, category, importance, confidence, tokens, cost)
             + KapNotification.enrichment_status='done'
 3. API:     GET /v1/kap/notifications        → list response (without raw_html)
             GET /v1/kap/notifications/{id}   → notification + enrichment join
@@ -206,6 +211,14 @@ Hata senaryoları:
 ```
 
 **`raw_html` API'de hiçbir zaman expose edilmez** — sadece DB'de saklanır (re-parse için). Bu bilinçli bir karar: kullanıcıya HTML değil, parsed text + AI çıktı sunuyoruz.
+
+### Category taxonomy
+
+Sprint 2 itibariyle enrichment category serbest string değil, DB CHECK constraint ile korunan İngilizce enum'dur:
+
+`announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
+
+Legacy TR/serbest değerler migration ile bu enum'a map edilir; bilinmeyenler `other` olur. AI response Pydantic `AIEnrichmentOutput` ile validate edilir, enum dışı değer `AIParseError` üretir.
 
 ---
 
@@ -271,7 +284,7 @@ Migration'lar production deploy sırasında `alembic upgrade head` ile uygulanı
 | Sentry | hosted | uncaught exception + manuel `capture_exception` (rate limit/usage fail-open path'larda) |
 | `/v1/health` | HTTP probe | Railway healthcheck + dış uptime monitor |
 | `/v1/usage` | kullanıcı | per-key günlük kullanım + endpoint breakdown |
-| `ai_worker_cost_breakdown` log event | stdout | her enrichment'in token + USD maliyeti |
+| `ai_worker_cost_recorded` log event | stdout | her enrichment'in token + USD maliyeti |
 
 Cost dashboard (Grafana/Notion) henüz yok, log üzerinden ad-hoc çıkarılıyor. Sprint 3'te otomatize edilecek.
 
@@ -283,7 +296,7 @@ Cost dashboard (Grafana/Notion) henüz yok, log üzerinden ad-hoc çıkarılıyo
 2. **Application cache yok.** Hot endpoint'ler (companies list, KAP recent) DB'ye her seferinde gidiyor. Sprint 3'te 60s TTL Redis cache eklenecek.
 3. **WebSocket yok.** Real-time stream Sprint 3 hedefi. Şu an kullanıcı `since` query param ile poll etmek zorunda.
 4. **`/openapi.json` prod'da kapalı.** `docs_url`/`redoc_url` koşullu — public docs Mintlify üzerinden gelecek, OpenAPI'yi prod'da export etmek için ayrı bir route veya CI step gerek.
-5. **`_utcnow()` helper TIMESTAMPTZ kolonlara naive yazıyor.** PR #5'te `api_keys.update_last_used` fix'lendi ama `users.update_last_login` ve diğer kullanım yerleri hâlâ buggy. Sprint 2 sweep gerekli.
+5. **Cursor pagination yok.** Backfill sonrası büyük historical query'lerde offset yeterli kalmayabilir. Sprint 3'te cursor endpoint'ler değerlendirilecek.
 
 ---
 

@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.exceptions import AIParseError, AIUpstreamError, MissingAPIKeyError
-from app.services.ai_enricher import AIEnricher, AISummaryResult
+from app.services.ai_enricher import AIEnricher, AIEnrichmentResult, AISummaryResult
 from app.utils.costs import (
     HAIKU_INPUT_COST_PER_MTOK,
     HAIKU_OUTPUT_COST_PER_MTOK,
@@ -334,7 +334,7 @@ async def test_sentiment_raises_ai_parse_error_when_score_key_missing() -> None:
 async def test_classify_returns_valid_category_and_importance() -> None:
     # Arrange
     client = _build_anthropic_mock(
-        text='{"category": "finansal_sonuc", "importance": "high"}',
+        text='{"category": "financial_report", "importance": "high"}',
         input_tokens=60,
         output_tokens=20,
     )
@@ -344,7 +344,7 @@ async def test_classify_returns_valid_category_and_importance() -> None:
     result = await enricher.classify("Q1 financial results disclosed.")
 
     # Assert
-    assert result.category == "finansal_sonuc"
+    assert result.category == "financial_report"
     assert result.importance in {"low", "medium", "high"}
 
 
@@ -352,7 +352,7 @@ async def test_classify_returns_valid_category_and_importance() -> None:
 async def test_classify_raises_ai_parse_error_when_importance_is_invalid_value() -> None:
     # Arrange -- "critical" is not a valid importance level
     client = _build_anthropic_mock(
-        text='{"category": "diger", "importance": "critical"}',
+        text='{"category": "other", "importance": "critical"}',
     )
     enricher = _make_enricher(client)
 
@@ -370,6 +370,154 @@ async def test_classify_raises_ai_parse_error_when_category_key_missing() -> Non
     # Act / Assert
     with pytest.raises(AIParseError, match="missing required keys"):
         await enricher.classify("Some content")
+
+
+# ---------------------------------------------------------------------------
+# enrich -- single-call structured output
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_enrich_returns_validated_structured_result() -> None:
+    # Arrange
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.91,
+            }
+        ),
+        input_tokens=200,
+        output_tokens=120,
+    )
+    enricher = _make_enricher(client)
+
+    # Act
+    result = await enricher.enrich("Q1 financial results disclosed.")
+
+    # Assert
+    assert isinstance(result, AIEnrichmentResult)
+    assert result.category == "financial_report"
+    assert result.importance == "medium"
+    assert result.confidence_score == 0.91
+    assert result.tokens_input == 200
+    assert result.tokens_output == 120
+    assert result.prompt_version == "v1"
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_category_invalid() -> None:
+    # Arrange
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "finansal_sonuc",
+                "importance": "medium",
+                "confidence": 0.91,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_confidence_out_of_range() -> None:
+    # Arrange -- confidence 1.5 violates ge=0.0/le=1.0 Pydantic constraint
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 1.5,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_summary_too_short() -> None:
+    # Arrange -- summary_tr is 5 chars, violates min_length=10
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "kisa",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_sentiment_out_of_range() -> None:
+    # Arrange -- sentiment_score 2.0 violates ge=-1.0/le=1.0
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 2.0,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_extra_field_present() -> None:
+    # Arrange -- extra="forbid" means unknown fields trigger validation error
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+                "extra_field_from_model": "should be rejected",
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
 
 
 # ---------------------------------------------------------------------------

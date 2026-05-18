@@ -60,7 +60,7 @@ Yeni model eklemek için bkz. [`api/app/utils/costs.py`](../api/app/utils/costs.
 
 | Var | Default | Açıklama |
 |---|---|---|
-| `STRIPE_SECRET_KEY` | `None` | Stripe sk_live_/sk_test_. Sprint 2 / PR #9 öncesi kullanılmıyor. |
+| `STRIPE_SECRET_KEY` | `None` | Stripe sk_live_/sk_test_. Sprint 3 öncesi kullanılmıyor. |
 | `STRIPE_WEBHOOK_SECRET` | `None` | Webhook signature secret (whsec_). Webhook handler yazılırken zorunlu olacak. |
 
 ### Email
@@ -75,6 +75,7 @@ Yeni model eklemek için bkz. [`api/app/utils/costs.py`](../api/app/utils/costs.
 |---|---|---|
 | `APP_ENV` | `development` | `development` / `staging` / `production`. `production` ise Redis TLS zorunlu, `/docs` + `/redoc` kapatılır. |
 | `DEBUG` | `false` | Boolean. `true` ise log level DEBUG, JSON logs off. **Production'da `false` olmalı.** |
+| `INTERNAL_ADMIN_TOKEN` | `None` | `/internal/status` Bearer token. Boşsa internal endpoint 404 döner. Production'da Railway secret olarak set edilmeli. |
 
 ### CORS
 
@@ -166,8 +167,9 @@ SENTRY_DSN=https://xxx@sentry.io/project-id
 ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...                    # failover, optional ama önerilen
 AI_PRIMARY_MODEL=claude-haiku-4-5-20251001  # veya claude-sonnet-4-6
+INTERNAL_ADMIN_TOKEN=<secrets.token_urlsafe(32)>
 
-# Billing (Sprint 2 sonrası)
+# Billing (Sprint 3 sonrası)
 STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 RESEND_API_KEY=re_...

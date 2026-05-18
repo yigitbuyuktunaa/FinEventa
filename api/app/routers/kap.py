@@ -15,6 +15,7 @@ from app.db.session import get_session
 from app.exceptions import NotFoundError, ValidationError
 from app.middleware.auth import AuthContext
 from app.middleware.rate_limit import require_rate_limit
+from app.schemas.ai import KAP_CATEGORY_VALUES
 from app.schemas.kap import KapNotificationDetailResponseSchema, KapNotificationResponseSchema
 from app.schemas.pagination import Envelope, build_pagination
 
@@ -71,6 +72,36 @@ async def list_notifications(
             },
         ),
     )
+
+
+@router.get(
+    "/notifications/latest",
+    response_model=Envelope[list[KapNotificationDetailResponseSchema]],
+    response_model_exclude={"pagination"},
+)
+async def list_latest_notifications(
+    limit: int = Query(10, ge=1, le=50),
+    ticker: str | None = Query(None, min_length=2, max_length=10, pattern=r"^[A-Z0-9]+$"),
+    category: str | None = Query(None, max_length=50),
+    include_pending: bool = Query(False),
+    _ctx: AuthContext = Depends(require_rate_limit),
+    session: AsyncSession = Depends(get_session),
+) -> Envelope[list[KapNotificationDetailResponseSchema]]:
+    """Return the newest notifications for dashboard/demo widgets.
+
+    This endpoint is intentionally non-paginated and capped at 50 rows.
+    By default, it returns only AI-enriched notifications.
+    """
+    if category is not None and category not in KAP_CATEGORY_VALUES:
+        raise ValidationError(f"Invalid category. Must be one of: {list(KAP_CATEGORY_VALUES)}")
+
+    rows = await KapNotificationRepository(session).list_latest(
+        limit=limit,
+        ticker=ticker.upper() if ticker is not None else None,
+        category=category,
+        include_pending=include_pending,
+    )
+    return Envelope(data=[KapNotificationDetailResponseSchema.model_validate(r) for r in rows])
 
 
 @router.get(

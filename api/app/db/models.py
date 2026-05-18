@@ -124,6 +124,16 @@ class KapNotification(Base):
         nullable=False,
         server_default="pending",
     )
+    processing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    processing_attempts: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     company: Mapped["Company | None"] = relationship(
         "Company",
@@ -145,11 +155,11 @@ class KapNotification(Base):
         ),
         Index("idx_kap_ticker_date", "ticker", "published_at"),
         Index("idx_kap_published", "published_at"),
-        # Partial index: only pending/failed rows, the worker's primary scan target.
+        # Partial index: pending rows are the worker's primary scan target.
         Index(
             "idx_kap_enrichment",
             "enrichment_status",
-            postgresql_where="enrichment_status IN ('pending', 'failed')",
+            postgresql_where="enrichment_status = 'pending'",
         ),
     )
 
@@ -175,6 +185,10 @@ class KapEnrichment(Base):
     ai_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
     ai_cost_usd: Mapped[float | None] = mapped_column(Numeric(10, 6), nullable=True)
     prompt_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    confidence_score: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
     processed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -195,6 +209,16 @@ class KapEnrichment(Base):
         CheckConstraint(
             "importance IS NULL OR importance IN ('low', 'medium', 'high')",
             name="ck_kap_enrichments_importance",
+        ),
+        CheckConstraint(
+            "category IS NULL OR category IN ('announcement', 'dividend', 'agm_egm', "
+            "'management_change', 'capital_increase', 'financial_report', "
+            "'material_event', 'share_buyback', 'related_party', 'regulatory', 'other')",
+            name="ck_kap_enrichments_category",
+        ),
+        CheckConstraint(
+            "confidence_score IS NULL OR (confidence_score >= 0.0 AND confidence_score <= 1.0)",
+            name="ck_kap_enrichments_confidence_score",
         ),
         UniqueConstraint("notification_id", name="uq_kap_enrichments_notification_id"),
     )
