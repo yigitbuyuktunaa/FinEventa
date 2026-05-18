@@ -30,7 +30,7 @@ async def test_health_endpoint_returns_200_with_expected_schema(
     assert response.status_code == 200
     body = response.json()
     assert body["status"] in {"ok", "degraded"}
-    assert body["version"] == "0.2.0"
+    assert body["version"] == "0.3.0"
     assert "environment" in body
     assert set(body["dependencies"].keys()) == {"postgres", "redis"}
     for name, dep in body["dependencies"].items():

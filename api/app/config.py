@@ -106,6 +106,13 @@ class Settings(BaseSettings):
         default=False,
         description="Enable debug mode. Must be False in production.",
     )
+    INTERNAL_ADMIN_TOKEN: str | None = Field(
+        default=None,
+        description=(
+            "Bearer token for /internal/* endpoints. When unset, internal "
+            "endpoints return 404 to avoid exposing their existence."
+        ),
+    )
 
     # ------------------------------------------------------------------
     # CORS

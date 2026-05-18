@@ -440,7 +440,7 @@ async def test_kap_enrichment_repository_create_inserts_enrichment_record(
         summary_tr="Özet Türkçe",
         summary_en="Summary English",
         sentiment_score=0.50,
-        category="finansal_sonuc",
+        category="financial_report",
         importance="high",
         ai_model="claude-haiku-4-5",
         ai_cost_usd=0.0028,
@@ -453,7 +453,7 @@ async def test_kap_enrichment_repository_create_inserts_enrichment_record(
     assert fetched is not None
     assert fetched.summary_tr == "Özet Türkçe"
     assert fetched.summary_en == "Summary English"
-    assert fetched.category == "finansal_sonuc"
+    assert fetched.category == "financial_report"
     assert fetched.importance == "high"
 
 
@@ -470,7 +470,7 @@ async def test_kap_enrichment_repository_create_raises_on_duplicate_notification
         summary_tr="First",
         summary_en="First EN",
         sentiment_score=0.0,
-        category="diger",
+        category="other",
         importance="low",
         ai_model="claude-haiku-4-5",
         ai_cost_usd=0.001,
@@ -485,7 +485,7 @@ async def test_kap_enrichment_repository_create_raises_on_duplicate_notification
             summary_tr="Duplicate",
             summary_en="Duplicate EN",
             sentiment_score=0.0,
-            category="diger",
+            category="other",
             importance="low",
             ai_model="claude-haiku-4-5",
             ai_cost_usd=0.001,

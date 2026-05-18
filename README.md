@@ -3,8 +3,8 @@
 > BIST için developer-first veri ve AI analitik API'si.
 > KAP bildirim akışı, AI özet/sentiment/sınıflandırma, kullanım raporu.
 
-**Status:** Sprint 1 complete (2026-05-18) · `main` deployable
-**Versiyon:** v0.2.0-alpha
+**Status:** Sprint 2 complete (2026-06-01) · demo-ready · `main` deployable
+**Versiyon:** v0.3.0
 **Stack:** Python 3.12 · FastAPI · PostgreSQL 16 · Redis 7 · Celery · Claude Haiku 4.5 (Sonnet 4.6 opsiyonel)
 
 ---
@@ -17,16 +17,18 @@ BorsaData, Borsa İstanbul (BIST) için bir B2B REST API'sidir. Üç temel yeten
 2. **AI zenginleştirme** — Her bildirim için TR/EN özet, sentiment skoru, kategori + önem seviyesi
 3. **Bilanço analiz motoru** *(Sprint 3+)* — PDF'den yapısal veri çıkarımı + yönetici özeti
 
-Şu an Sprint 1 sonu itibariyle birinci ve ikinci yetenek çalışıyor.
+Şu an Sprint 2 sonu itibariyle birinci ve ikinci yetenek çalışıyor; operasyonel recovery, backfill ve demo polish katmanı tamam.
 
-## Şu An Canlı Olan Endpoint'ler (9 adet)
+## Şu An Canlı Olan Endpoint'ler
 
 | Endpoint | Auth | Açıklama |
 |---|---|---|
 | `GET /v1/health` | Public | Postgres + Redis health probe |
+| `GET /internal/status` | Internal token | Pipeline + dependency status snapshot |
 | `GET /v1/companies` | API key | BIST şirket listesi (sector + search filter) |
 | `GET /v1/companies/{ticker}` | API key | Tek şirket profili |
 | `GET /v1/kap/notifications` | API key | KAP bildirim listesi (ticker + date range + status filter) |
+| `GET /v1/kap/notifications/latest` | API key | Son KAP bildirimleri, demo/dashboard widget |
 | `GET /v1/kap/notifications/{id}` | API key | Tek bildirim + enrichment |
 | `GET /v1/kap/notifications/{id}/summary` | API key | AI özet (TR + EN, 4-state semantik) |
 | `GET /v1/kap/notifications/{id}/sentiment` | API key | Sentiment skoru |
@@ -41,10 +43,10 @@ Bu satırların yazıldığı an itibariyle aşağıdakiler **yoktur** (önceki 
 
 - WebSocket stream (`/v1/stream/kap`) — Sprint 3 hedefi
 - Bilanço endpoint'leri (`/v1/companies/{ticker}/financials/*`, `/v1/financials/analyze`) — Sprint 3 hedefi
-- Stripe billing + self-serve signup flow — Sprint 2'nin ilk işi (PR #9)
+- Stripe billing + self-serve signup flow — Sprint 4 hedefi (public launch ile birlikte)
 - Python SDK (`pip install borsadata`) — Sprint 4+
 - JavaScript SDK — Sprint 4+
-- Landing page, public docs site (Mintlify) — Sprint 2/3
+- Landing page, public docs site (Mintlify) — Sprint 3+
 
 ## Hızlı Başlangıç (Lokal)
 
@@ -87,18 +89,19 @@ GitHub Actions (`.github/workflows/ci.yml`) `push` ve `pull_request` üzerinde i
 - **Lint and type-check** — `ruff format --check`, `ruff check`, `mypy app/`
 - **Tests** — Postgres + Redis service container'larıyla `pytest tests/unit/` + `pytest tests/integration/`, coverage XML upload
 
-Sprint 1 kapanışı itibariyle: 250+ test geçiyor, %84 coverage (gate %70).
+Sprint 2 hedefi: %80+ coverage gate korunur.
 
 ## Dokümantasyon Haritası
 
 | Dosya | İçerik |
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | Sistem mimarisi, request/worker lifecycle, AI flow |
-| [`docs/api-reference.md`](docs/api-reference.md) | 9 endpoint'in tam sözleşmesi, error/envelope/pagination |
+| [`docs/api-reference.md`](docs/api-reference.md) | Public/internal endpoint sözleşmeleri, error/envelope/pagination |
 | [`docs/local-development.md`](docs/local-development.md) | Lokal kurulum, migration, seed, worker, test, sık sorunlar |
 | [`docs/configuration.md`](docs/configuration.md) | Tüm env var'lar, prod/dev farkları |
 | [`docs/operations-runbook.md`](docs/operations-runbook.md) | Deploy, smoke test, AI model swap, Redis down davranışı |
 | [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md) | Sprint 1 retrospektifi, PR listesi, taşınanlar |
+| [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md) | Sprint 2 retrospektifi, 9 PR mapping, Codex audit bulguları |
 | [`SPRINT.md`](SPRINT.md) | Aktif sprint hedefi + görev listesi |
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code için proje kuralları (kod stil, mimari, AI, güvenlik) |
 

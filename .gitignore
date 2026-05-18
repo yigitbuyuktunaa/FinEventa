@@ -76,6 +76,11 @@ api/data/*.db
 
 # Build artifacts
 *.pid
+.kap_backfill_checkpoint.json
+
+# Claude Code local agent memory (not for VCS)
+.claude/
+**/.claude/
 
 # Node (landing page, docs)
 node_modules/

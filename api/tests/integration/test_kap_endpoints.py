@@ -42,6 +42,7 @@ async def test_list_notifications_returns_envelope_with_desc_ordering_when_calle
     assert "pagination" in body
     assert "disclaimer" in body
     assert body["pagination"]["total"] == 8
+    assert body["data"][0]["source_url"].startswith("https://www.kap.org.tr/tr/Bildirim/")
 
     # published_at must be descending
     published_ats = [item["published_at"] for item in body["data"]]
@@ -279,6 +280,7 @@ async def test_get_notification_returns_detail_with_enrichment_when_enrichment_e
     assert data["ticker"] == "AKBNK"
     assert data["enrichment"] is not None
     assert data["enrichment"]["summary_tr"] == "Akbank Q1 ozeti."
+    assert data["source_url"] == "https://www.kap.org.tr/tr/Bildirim/KAP-001"
     # raw_html must NOT be in the response
     assert "raw_html" not in data
     # detail endpoint excludes pagination field
@@ -307,6 +309,78 @@ async def test_get_notification_returns_detail_with_null_enrichment_when_absent(
     data = body["data"]
     assert data["enrichment"] is None
     assert data["enrichment_status"] == "pending"
+    assert data["source_url"] == "https://www.kap.org.tr/tr/Bildirim/KAP-002"
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/kap/notifications/latest
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_latest_notifications_returns_done_rows_by_default(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    seeded_notifications: list[KapNotification],
+) -> None:
+    # Arrange
+    full_key, _ = seeded_api_key
+
+    # Act
+    response = await real_app_client.get(
+        "/v1/kap/notifications/latest",
+        headers={"Authorization": f"Bearer {full_key}"},
+    )
+
+    # Assert
+    assert response.status_code == 200
+    body = response.json()
+    assert "pagination" not in body
+    assert [item["kap_id"] for item in body["data"]] == ["KAP-001"]
+    assert all(item["enrichment_status"] == "done" for item in body["data"])
+    assert all(item["enrichment"] is not None for item in body["data"])
+
+
+@pytest.mark.integration
+async def test_latest_notifications_filters_by_category_when_provided(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    seeded_notifications: list[KapNotification],
+) -> None:
+    # Arrange
+    full_key, _ = seeded_api_key
+
+    # Act
+    response = await real_app_client.get(
+        "/v1/kap/notifications/latest",
+        params={"category": "financial_report"},
+        headers={"Authorization": f"Bearer {full_key}"},
+    )
+
+    # Assert
+    assert response.status_code == 200
+    assert [item["kap_id"] for item in response.json()["data"]] == ["KAP-001"]
+
+
+@pytest.mark.integration
+async def test_latest_notifications_returns_400_when_category_invalid(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    seeded_notifications: list[KapNotification],
+) -> None:
+    # Arrange
+    full_key, _ = seeded_api_key
+
+    # Act
+    response = await real_app_client.get(
+        "/v1/kap/notifications/latest",
+        params={"category": "finansal_sonuc"},
+        headers={"Authorization": f"Bearer {full_key}"},
+    )
+
+    # Assert
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
 
 
 @pytest.mark.integration

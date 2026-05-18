@@ -20,6 +20,13 @@ from app.schemas.ai import (
 from app.schemas.pagination import Envelope
 
 router = APIRouter(prefix="/kap/notifications", tags=["ai"])
+RETRY_AFTER_SECONDS = 30
+
+
+def _mark_pending_response(response: Response) -> None:
+    """Apply standard HTTP 202 metadata for pending enrichment responses."""
+    response.status_code = status.HTTP_202_ACCEPTED
+    response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
 
 
 async def _get_enrichment_or_pending(
@@ -66,7 +73,7 @@ async def get_notification_summary(
         session=session,
     )
     if isinstance(result, EnrichmentPendingResponseSchema):
-        response.status_code = status.HTTP_202_ACCEPTED
+        _mark_pending_response(response)
         return Envelope(data=result)
     return Envelope(data=SummaryResponseSchema.model_validate(result))
 
@@ -88,7 +95,7 @@ async def get_notification_sentiment(
         session=session,
     )
     if isinstance(result, EnrichmentPendingResponseSchema):
-        response.status_code = status.HTTP_202_ACCEPTED
+        _mark_pending_response(response)
         return Envelope(data=result)
     return Envelope(data=SentimentResponseSchema.model_validate(result))
 
@@ -110,6 +117,6 @@ async def get_notification_classify(
         session=session,
     )
     if isinstance(result, EnrichmentPendingResponseSchema):
-        response.status_code = status.HTTP_202_ACCEPTED
+        _mark_pending_response(response)
         return Envelope(data=result)
     return Envelope(data=ClassifyResponseSchema.model_validate(result))

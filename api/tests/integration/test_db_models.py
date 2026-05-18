@@ -78,7 +78,7 @@ async def test_models_can_be_inserted_and_queried(
         summary_tr="Özet",
         summary_en="Summary",
         sentiment_score=0.50,
-        category="finansal_sonuc",
+        category="financial_report",
         importance="high",
         ai_model="claude-haiku-4-5",
         ai_cost_usd=0.0028,
@@ -165,7 +165,7 @@ async def test_kap_enrichment_sentiment_score_check_constraint_rejects_out_of_ra
         summary_tr=None,
         summary_en=None,
         sentiment_score=1.5,  # out of [-1.0, 1.0]
-        category="diger",
+        category="other",
         importance="low",
         ai_model="claude-haiku-4-5",
         ai_cost_usd=0.0,

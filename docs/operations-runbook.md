@@ -112,7 +112,7 @@ Structured (JSON) log'lar, `jq` ile filtrele:
 
 ```bash
 railway logs --service api -n 1000 | jq -c 'select(.level == "error")'
-railway logs --service worker -n 1000 | jq -c 'select(.event == "ai_worker_cost_breakdown") | {id: .notification_id, cost: .total_cost_usd}'
+railway logs --service worker -n 1000 | jq -c 'select(.event == "ai_worker_cost_recorded") | {id: .notification_id, cost: .total_cost_usd}'
 ```
 
 ---
@@ -137,6 +137,40 @@ GROUP BY enrichment_status;
 psql ... -c "SELECT COUNT(*) FROM kap_notifications WHERE enrichment_status='pending' AND fetched_at < NOW() - INTERVAL '10 minutes';"
 # >0 ise alarm
 ```
+
+Internal snapshot için:
+
+```bash
+curl -H "Authorization: Bearer $INTERNAL_ADMIN_TOKEN" \
+  https://api.borsadata.io/internal/status
+```
+
+`INTERNAL_ADMIN_TOKEN` set değilse endpoint 404 döner. Yanlış token 401 döner.
+
+### Orphan processing recovery
+
+Celery Beat her 5 dakikada `rescue_orphan_processing` çalıştırır. `processing_started_at` 10 dakikadan eski olan veya legacy olarak timestamp'i boş kalmış `processing` satırlar `pending` durumuna döner, `last_error='orphan_recovered'` yazılır. `processing_attempts` rescue sırasında artmaz.
+
+Manuel tetiklemek gerekirse:
+
+```bash
+docker-compose exec worker celery -A app.workers.celery_app call rescue_orphan_processing \
+  --kwargs='{"timeout_minutes": 10, "limit": 200}'
+```
+
+### Failed satır reprocess
+
+Manuel SQL yerine script kullan:
+
+```bash
+docker-compose exec api python scripts/reprocess.py --id 12345
+docker-compose exec api python scripts/reprocess.py --status failed --limit 100
+docker-compose exec api python scripts/reprocess.py --ticker AKBNK --status failed
+```
+
+Script enrichment satırını siler, notification'ı `pending` yapar, attempt/error alanlarını resetler. Sonraki Beat tick doğal olarak işler.
+`--limit` üst sınırı 500'dür; daha büyük işler için script'i parça parça çalıştır.
+`failed` satırlar otomatik claim edilmez; reprocess script'i terminal hataları bilinçli olarak tekrar kuyruğa almak için tek yoldur.
 
 Sprint 3'te bunu Grafana/Prometheus'a bağlayacağız.
 
@@ -192,11 +226,11 @@ Sentry'de `ai_anthropic_failed_falling_over_to_openai` warning sayısı artar.
 
 ### Cost spike (günde >$X)
 
-`ai_worker_cost_breakdown` log event'larından total günlük cost'u izle:
+`ai_worker_cost_recorded` log event'larından total günlük cost'u izle:
 
 ```bash
 railway logs --service worker -n 10000 | \
-  jq -c 'select(.event == "ai_worker_cost_breakdown") | .total_cost_usd' | \
+  jq -c 'select(.event == "ai_worker_cost_recorded") | .total_cost_usd' | \
   awk '{sum+=$1} END {print sum}'
 ```
 
@@ -241,11 +275,41 @@ Pending notification'lar `failed` olur. Cost durur. API endpoint'leri stored dat
 
 Key'i geri set ettiğinde `failed` satırları reset etmek gerekir:
 
-```sql
-UPDATE kap_notifications SET enrichment_status='pending' WHERE enrichment_status='failed';
+```bash
+docker-compose exec api python scripts/reprocess.py --status failed --limit 500
 ```
 
 Sonraki Beat tetiklemesinde yeniden işlenir.
+
+---
+
+## Initial Backfill
+
+BIST 30 son 6 ay backfill için script:
+
+```bash
+docker-compose exec api python scripts/initial_backfill.py \
+  --from 2025-11-19 \
+  --to 2026-05-19
+```
+
+Opsiyonel explicit ticker list:
+
+```bash
+docker-compose exec api python scripts/initial_backfill.py \
+  --tickers AKBNK,GARAN,THYAO \
+  --from 2026-05-01 \
+  --to 2026-05-03
+```
+
+Özellikler:
+- Companies tablosunda `market ILIKE '%BIST 30%'` ile ticker seçer
+- `--tickers` verilirse DB seçimini bypass eder
+- `.kap_backfill_checkpoint.json` ile resumable çalışır
+- 1 req/sec default throttle uygular
+- `kap_id` unique upsert sayesinde idempotent çalışır
+
+Production backfill'i single-call AI deploy edildikten sonra gece çalıştır. Böylece eski 3-call enrichment maliyeti yanmaz.
 
 ---
 

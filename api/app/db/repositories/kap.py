@@ -4,18 +4,33 @@ All methods are async and use SQLAlchemy 2.0 Core/ORM style.
 No session.commit() here -- callers (service or router) own the transaction.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from pydantic import AwareDatetime
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, selectinload
 
 from app.db.models import KapEnrichment, KapNotification
 
 # Valid enrichment status values -- matches the DB CHECK constraint.
 ENRICHMENT_STATUSES = frozenset({"pending", "processing", "done", "failed"})
+KAP_CATEGORY_VALUES = frozenset(
+    {
+        "announcement",
+        "dividend",
+        "agm_egm",
+        "management_change",
+        "capital_increase",
+        "financial_report",
+        "material_event",
+        "share_buyback",
+        "related_party",
+        "regulatory",
+        "other",
+    }
+)
 
 
 class KapNotificationRepository:
@@ -163,15 +178,71 @@ class KapNotificationRepository:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def last_fetched_at(self) -> datetime | None:
+        """Return the newest fetched_at timestamp, or None when the table is empty."""
+        result = await self._session.execute(select(func.max(KapNotification.fetched_at)))
+        return result.scalar_one_or_none()
+
+    async def count_today(self, now: datetime | None = None) -> int:
+        """Return notifications published since today's UTC midnight."""
+        utc_now = now if now is not None else datetime.now(UTC)
+        start = utc_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        result = await self._session.execute(
+            select(func.count())
+            .select_from(KapNotification)
+            .where(KapNotification.published_at >= start)
+        )
+        return int(result.scalar_one())
+
+    async def count_by_enrichment_status(self) -> dict[str, int]:
+        """Return row counts grouped by enrichment_status."""
+        result = await self._session.execute(
+            select(KapNotification.enrichment_status, func.count())
+            .select_from(KapNotification)
+            .group_by(KapNotification.enrichment_status)
+        )
+        counts = dict.fromkeys(ENRICHMENT_STATUSES, 0)
+        counts.update({str(status): int(count) for status, count in result.all()})
+        return counts
+
+    async def list_latest(
+        self,
+        *,
+        limit: int,
+        ticker: str | None,
+        category: str | None,
+        include_pending: bool,
+    ) -> list[KapNotification]:
+        """Return latest notifications for dashboard-style widgets."""
+        stmt = select(KapNotification).options(selectinload(KapNotification.enrichment))
+        if category is not None or not include_pending:
+            stmt = (
+                select(KapNotification)
+                .join(KapEnrichment, KapEnrichment.notification_id == KapNotification.id)
+                .options(contains_eager(KapNotification.enrichment))
+                .execution_options(populate_existing=True)
+            )
+        if category is not None:
+            stmt = stmt.where(KapEnrichment.category == category)
+        if ticker is not None:
+            stmt = stmt.where(KapNotification.ticker == ticker)
+        if not include_pending:
+            stmt = stmt.where(KapNotification.enrichment_status == "done")
+        stmt = stmt.order_by(KapNotification.published_at.desc(), KapNotification.id.desc()).limit(
+            limit
+        )
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
     async def list_pending_enrichment(self, limit: int) -> list[KapNotification]:
-        """Return notifications with enrichment_status in ('pending', 'failed').
+        """Return notifications with enrichment_status='pending'.
 
         Used by the AI worker to pick up work.  Ordered by published_at ASC
         so oldest unprocessed notifications are handled first.
         """
         stmt = (
             select(KapNotification)
-            .where(KapNotification.enrichment_status.in_(["pending", "failed"]))
+            .where(KapNotification.enrichment_status == "pending")
             .order_by(KapNotification.published_at.asc())
             .limit(limit)
         )
@@ -179,19 +250,21 @@ class KapNotificationRepository:
         return list(result.scalars().all())
 
     async def claim_pending_enrichment(self, limit: int) -> list[KapNotification]:
-        """Atomically claim pending/failed notifications for AI enrichment.
+        """Atomically claim pending notifications for AI enrichment.
 
         Rows are selected oldest-first using FOR UPDATE SKIP LOCKED, then marked
         as processing before they are returned.  The caller owns the commit.
         This prevents two scheduler runs from enqueueing the same notification
         while still allowing concurrent workers to claim disjoint batches.
+        Failed rows are terminal until scripts/reprocess.py resets them to
+        pending; they are not automatically claimed.
         """
         if limit <= 0:
             raise ValueError(f"limit must be positive, got {limit}")
 
         id_stmt = (
             select(KapNotification.id)
-            .where(KapNotification.enrichment_status.in_(["pending", "failed"]))
+            .where(KapNotification.enrichment_status == "pending")
             .order_by(KapNotification.published_at.asc(), KapNotification.id.asc())
             .limit(limit)
             .with_for_update(skip_locked=True)
@@ -204,8 +277,14 @@ class KapNotificationRepository:
         stmt = (
             update(KapNotification)
             .where(KapNotification.id.in_(notification_ids))
-            .values(enrichment_status="processing")
+            .values(
+                enrichment_status="processing",
+                processing_started_at=func.now(),
+                processing_attempts=KapNotification.processing_attempts + 1,
+                last_error=None,
+            )
             .returning(KapNotification)
+            .execution_options(populate_existing=True)
         )
         result = await self._session.execute(stmt)
         rows = list(result.scalars().all())
@@ -259,6 +338,7 @@ class KapNotificationRepository:
         self,
         notification_id: int,
         status: str,
+        last_error: str | None = None,
     ) -> None:
         """Update the enrichment_status of a single notification.
 
@@ -271,10 +351,116 @@ class KapNotificationRepository:
                 f"Invalid enrichment_status '{status}'. "
                 f"Must be one of: {sorted(ENRICHMENT_STATUSES)}"
             )
+        values: dict[str, object] = {"enrichment_status": status}
+        if status in {"pending", "done", "failed"}:
+            values["processing_started_at"] = None
+        if status == "done":
+            values["last_error"] = None
+        elif last_error is not None:
+            values["last_error"] = last_error
+        stmt = update(KapNotification).where(KapNotification.id == notification_id).values(**values)
+        await self._session.execute(stmt)
+
+    async def mark_processing_started(
+        self,
+        notification_id: int,
+        *,
+        increment_attempt: bool,
+    ) -> None:
+        """Mark a notification as processing, optionally incrementing attempts."""
+        values: dict[str, object] = {
+            "enrichment_status": "processing",
+            "processing_started_at": func.now(),
+            "last_error": None,
+        }
+        if increment_attempt:
+            values["processing_attempts"] = KapNotification.processing_attempts + 1
+        stmt = update(KapNotification).where(KapNotification.id == notification_id).values(**values)
+        await self._session.execute(stmt)
+
+    async def rescue_orphaned_processing(
+        self,
+        *,
+        timeout_minutes: int,
+        limit: int,
+    ) -> list[int]:
+        """Move stale processing rows back to pending without incrementing attempts."""
+        if timeout_minutes <= 0:
+            raise ValueError(f"timeout_minutes must be positive, got {timeout_minutes}")
+        if limit <= 0:
+            raise ValueError(f"limit must be positive, got {limit}")
+
+        cutoff = datetime.now(UTC) - timedelta(minutes=timeout_minutes)
+        id_stmt = (
+            select(KapNotification.id)
+            .where(KapNotification.enrichment_status == "processing")
+            .where(
+                or_(
+                    KapNotification.processing_started_at.is_(None),
+                    KapNotification.processing_started_at < cutoff,
+                )
+            )
+            .order_by(KapNotification.processing_started_at.asc(), KapNotification.id.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        id_result = await self._session.execute(id_stmt)
+        notification_ids = list(id_result.scalars().all())
+        if not notification_ids:
+            return []
+
         stmt = (
             update(KapNotification)
-            .where(KapNotification.id == notification_id)
-            .values(enrichment_status=status)
+            .where(KapNotification.id.in_(notification_ids))
+            .values(
+                enrichment_status="pending",
+                processing_started_at=None,
+                last_error="orphan_recovered",
+            )
+        )
+        await self._session.execute(stmt)
+        return notification_ids
+
+    async def list_for_reprocess(
+        self,
+        *,
+        notification_id: int | None,
+        status: str | None,
+        ticker: str | None,
+        limit: int,
+    ) -> list[KapNotification]:
+        """Return notifications selected by the reprocess CLI."""
+        if limit <= 0:
+            raise ValueError(f"limit must be positive, got {limit}")
+        stmt = select(KapNotification).order_by(KapNotification.published_at.asc())
+        if notification_id is not None:
+            stmt = stmt.where(KapNotification.id == notification_id)
+        if status is not None:
+            if status not in ENRICHMENT_STATUSES:
+                raise ValueError(
+                    f"Invalid enrichment_status '{status}'. "
+                    f"Must be one of: {sorted(ENRICHMENT_STATUSES)}"
+                )
+            stmt = stmt.where(KapNotification.enrichment_status == status)
+        if ticker is not None:
+            stmt = stmt.where(KapNotification.ticker == ticker)
+        stmt = stmt.limit(limit)
+        result = await self._session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def reset_for_reprocess(self, notification_ids: list[int]) -> None:
+        """Reset selected notifications so Beat can pick them up again."""
+        if not notification_ids:
+            return
+        stmt = (
+            update(KapNotification)
+            .where(KapNotification.id.in_(notification_ids))
+            .values(
+                enrichment_status="pending",
+                processing_started_at=None,
+                processing_attempts=0,
+                last_error=None,
+            )
         )
         await self._session.execute(stmt)
 
@@ -302,6 +488,10 @@ class KapEnrichmentRepository:
         ai_model: str,
         ai_cost_usd: float,
         prompt_version: str,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        latency_ms: int | None = None,
+        confidence_score: float | None = None,
     ) -> KapEnrichment:
         """Insert a new enrichment record.
 
@@ -319,7 +509,17 @@ class KapEnrichmentRepository:
             ai_model=ai_model,
             ai_cost_usd=ai_cost_usd,
             prompt_version=prompt_version,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            latency_ms=latency_ms,
+            confidence_score=confidence_score,
         )
         self._session.add(enrichment)
         await self._session.flush()
         return enrichment
+
+    async def delete_by_notification_id(self, notification_id: int) -> None:
+        """Delete an enrichment record if it exists."""
+        await self._session.execute(
+            delete(KapEnrichment).where(KapEnrichment.notification_id == notification_id)
+        )

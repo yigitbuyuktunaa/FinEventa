@@ -7,96 +7,109 @@
 
 ## Mevcut Sprint
 
-**Sprint 2 — Billing + External Docs**
-**Süre:** Hafta 5-6 (2026-05-19 → 2026-06-15)
-**Status:** Başlamadı. Önce PR #9 (Stripe), sonra Mintlify docs sprint.
-**Versiyon hedefi:** v0.3.0-alpha (self-serve signup + ödeyen kullanıcı + public docs)
+**Sprint 3 — Data Depth + Real-time + Bilanço**
+**Süre:** 2 hafta (2026-06-02 → 2026-06-15)
+**Status:** Başlamadı. Demo sonrası başlayacak.
+**Versiyon hedefi:** v0.4.0
 
 ---
 
-## Sprint 2 Hedefi
+## Sprint 3 Hedefi
 
-İlk ödeyen kullanıcının teknik olarak ödeyip, otomatik API key alıp, public docs üzerinden onboard olabilmesi. Sonunda end-to-end flow şu olmalı:
+Demo'da gösterilen sistem üzerine **derinlik (geçmiş veri) + canlılık (WebSocket) + zenginlik (bilanço)** ekleyerek "ciddi finansal API" konumlanmasına geçmek.
 
-```
-landing page → Stripe Checkout → webhook → API key oluştur → email gönder → docs.borsadata.* üzerinden "first call in 5 minutes"
-```
+Sprint sonunda hedef:
+
+- Müşteri "AKBNK son 1 yılı" diyince gerçek 12 ay veri geliyor
+- Real-time KAP push (WebSocket) ile algo trader'lar 1 saniye gecikmeyle akış alıyor
+- Bilanço PDF'leri yapısal veri + AI özet olarak servisleniyor
+- Single-call AI production-validated, eski 3 method temizleniyor
 
 ---
 
 ## Görev Listesi
 
-### A. Stripe + Signup (PR #9 ve alt-PR'lar)
+### A. Cleanup (Sprint 2 borçları)
 
-PR #9 tek parça olmayacak; aşağıdaki dilimleme planlanıyor:
+- [ ] Eski `summarize()`, `sentiment()`, `classify()` method'larını ve 4 prompt dosyasını sil
+- [ ] `test_ai_enricher.py` test'lerini `enrich()` ile yeniden yaz
+- [ ] `_utcnow()` naive datetime + TIMESTAMPTZ kolonları sweep audit (Sprint 1'den devredilen tech debt)
 
-- [ ] **PR #9.1 — services/billing.py** Stripe client wrapper, idempotent webhook handlers
-- [ ] **PR #9.2 — webhook handler** `customer.subscription.{created,updated,deleted}` + signature verification + retry semantik
-- [ ] **PR #9.3 — signup flow** signup → Stripe Checkout → webhook → ApiKeyRepository.create + email
-- [ ] **PR #9.4 — tests** Stripe Webhook sim + integration test'leri
+### B. Data Depth
 
-**Memory notları (PR #5'ten devredilen requirement'lar):**
-- `ApiKeyRepository.create()` çağrısı `IntegrityError` retry loop (max 3) ile sarılmalı — key_prefix collision için
-- `hash_password` yazılırken bcrypt.hashpw'a `truncate_error=True` geçilmeli — Latin-1 dışı karakterli password için silent truncation = auth bypass riskini önler
+- [ ] **Production backfill run** BIST 30 son 6 ay (ANTHROPIC_API_KEY geldikten sonra)
+- [ ] **Demo QA** 100 enrichment row sanity check
+- [ ] **Production-grade backfill mekanizması** API endpoint trigger + queue split + multi-worker
+- [ ] **Cursor pagination** `/v1/kap/notifications?cursor=...` (büyük dataset için)
+- [ ] **`/v1/kap/notifications/search`** full-text PostgreSQL ts_vector
+- [ ] **`/v1/kap/categories`** taxonomy expose endpoint
 
-### B. Public Docs (Mintlify)
+### C. Real-time
 
-Önce repo içi MDX content (`docs/`) sağlamlaştırılacak, sonra Mintlify project bağlanacak. Plan:
+- [ ] **WebSocket stream** `/v1/stream/kap` connection management + heartbeat
+- [ ] Redis pub/sub backplane (scraper → broadcaster)
+- [ ] Tier-based connection limit (free 0, hobby 1, startup 5, pro 20, enterprise unlimited)
+- [ ] **Scraper worker Celery Beat'e bağlanması** (şu an manuel)
 
-- [x] **Docs Foundation PR** — repo içi reality-catchup docs (architecture, api-reference, local-development, configuration, operations-runbook, sprint-1-closeout) ✅
-- [ ] **PR docs-1** Mintlify project init, `docs.json`, theme, GitHub deploy, geçici `borsadata.mintlify.app`
-- [ ] **PR docs-2** OpenAPI export pipeline + 9 endpoint API reference auto-gen
-- [ ] **PR docs-3** Getting Started + Authentication + Rate Limits guides
-- [ ] **PR docs-4** Architecture (public-facing) + Errors reference + Changelog
-- [ ] *Domain (`borsadata.io`) alındığında 1 PR'lık DNS swap*
+### D. Bilanço Analizi
 
-SDK + Cookbook + Tutorial Sprint 3+ olarak ertelendi.
+- [ ] **`services/pdf_analyzer.py`** pdfplumber + tablo extraction (revenue, profit, equity, debt)
+- [ ] **`prompts/financial_analyze_v1.txt`** AI summary prompt
+- [ ] **`POST /v1/financials/analyze`** PDF upload + parse + AI
+- [ ] **`GET /v1/companies/{ticker}/financials/latest`** son bilanço
+- [ ] KAP'tan otomatik bilanço tespiti (category='financial_report' tetikleyici)
 
-### C. Test + Operations
+### E. Genel
 
-- [ ] Stripe webhook integration test (signature verification real flow)
-- [ ] Signup flow E2E test
-- [ ] Smoke test script (post-deploy curl seti)
-- [ ] Coverage hedefi: %80+ (Sprint 1 sonu %84, gerilemesin)
+- [ ] **`/v1/events`** ve `/v1/events/{id}` FinEventa-vibe abstraction
+- [ ] CI smoke test scripti (`scripts/smoke_test.py` post-deploy curl seti)
+- [ ] Worker scale-out hazırlığı (Beat ayrı process'e bölme, multi-worker config)
 
 ---
 
-## Definition of Done (Sprint 2)
+## Definition of Done (Sprint 3)
 
-- Stripe test mode'da end-to-end ödeme + API key flow çalışıyor
-- Webhook signature verification production setting'leri ile doğrulandı
-- ngrok veya Stripe CLI ile gerçek webhook delivery test edildi
-- 9 endpoint'in OpenAPI spec'i Mintlify üzerinde gözüküyor
-- Public docs sitesi en az `borsadata.mintlify.app` üzerinden ulaşılabilir
-- Sprint 1 coverage seviyesi korundu
+- Sprint 2'de DEPRECATED işaretlenen 3 AI method silinmiş, sadece `enrich()` kaldı
+- BIST 30 son 6 ay veri DB'de + AI enriched
+- Cursor pagination ile 100K+ row sorguları sub-100ms
+- WebSocket stream production'da kararlı (1 saatlik bağlantı stable)
+- Bilanço PDF'i yapısal JSON + AI özet olarak servisleniyor
+- `/v1/events` endpoint canlı
+- CI coverage %80+ korundu
 
 ---
 
 ## Bilinen Riskler
 
-1. **Stripe test mode + production mode farkı.** Webhook secret + API key set'leri ayrı; .env'de tek tanım, env-per-environment.
-2. **bcrypt cost factor 12 latency.** Signup flow'da blocking olmamalı — `run_in_executor` ile thread'e taşı.
-3. **Webhook retry idempotency.** Stripe aynı event'i tekrar tetikleyebilir; handler `stripe_event_id` unique constraint ile guard etmeli.
-4. **Mintlify free plan limitleri.** Custom domain, search, AI chat hangi tier'da? Domain swap öncesi netleştir.
+1. **WebSocket connection management** Redis pub/sub backplane lazım, tier-based limit enforce edilmeli. Single-instance worker → multi-instance WebSocket server geçişi karmaşıklık yaratır.
+2. **PDF parsing pdfplumber sınırları** Karmaşık tablo layout'larında AI'a daha fazla yük binebilir. Maliyet kontrolü için PDF size limit.
+3. **Production backfill AI cost spike** BIST 30 son 1 yıl ~$5, ama ileride "tüm BIST son 5 yıl" gibi senaryolar maliyet patlatabilir. API endpoint trigger ile rate limit gerekli.
+4. **Scraper Celery Beat bağlantısı** Şu an manuel `docker-compose exec api python -m app.workers.scraper_worker` ile çalışıyor. Beat task'i olunca scheduler ile çakışma riski (KAP_SCRAPER_INTERVAL_SECONDS).
 
 ---
 
 ## Sprint Notları
 
-- 2026-05-18: Sprint 1 kapandı (PR #16 squash merge, `8d28b59`). Stripe Sprint 1'den Sprint 2'ye taşındı. Detay için bkz. [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
-- 2026-05-18: Docs Foundation PR açıldı — `docs/architecture-notes.md` yerine 6 yeni dosyaya genişletildi, README + SPRINT gerçekle hizalandı.
+- 2026-06-01: Sprint 2 kapandı (PR #18 squash merge). Detay için bkz. [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
+- Sprint 4 plan: Stripe + signup + Mintlify public docs + landing + ProductHunt launch.
 
 ---
 
 ## Geçmiş Sprint Özetleri
 
+### Sprint 2 — Hardening + Data Depth + Demo Polish (TAMAM, 2026-05-19 → 2026-06-01)
+
+**Çıktılar:** Orphan recovery (Beat 5dk rescue), admin status endpoint (`/internal/status`), reprocess script, single-call AI enrichment (3→1 cost optimization), category taxonomy (11-value enum), API polish (source_url + 202 retry_after + disclaimer), BIST 30 backfill script (resumable), `/v1/kap/notifications/latest` endpoint, migration 003 (hardening columns) + 004 (category taxonomy), 274 test (+24), coverage %83.21 (gate %80'e yükseltildi).
+
+**Sprint 2 implementation Codex tarafından yapıldı**, Claude Code orchestrator + auditor olarak çalıştı. 3 P2 deviation tespit edilip Claude Code tarafından fix edildi (eski method'lar DEPRECATED, source_url computed_field, backfill resilient). Detaylı retrospective için bkz. [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
+
+**Sprint 3'e taşınanlar:** Eski AI method cleanup, production backfill run, demo QA, WebSocket, bilanço PDF, cursor pagination, `/v1/events`.
+
 ### Sprint 1 — Core API (TAMAM, 2026-05-12 → 2026-05-18)
 
-**Çıktılar:** 9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit (Redis Lua atomic), per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection (Haiku 4.5 default, Sonnet 4.6 hazır).
+9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit (Redis Lua atomic), per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection (Haiku 4.5 default, Sonnet 4.6 hazır).
 
-**Squash merge edilen PR'lar:** #3 (`61e00d9`), #4a (`b4bcb2d`), #4b (`a3dae58`), #5 (`2ae17b2`), #6 (`0821034`), #7 (`ec834c4`), #11 (`75277c0`), #12 (`fde4d3b`), #13 (`b11923e`), #14 (`19f94c1`), #15 (`63516f8`), #16 (`8d28b59`).
-
-**Sprint 2'ye taşınanlar:** PR #9 (Stripe + signup flow). Detaylı retrospective için bkz. [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
+12 PR squash merge edildi. Detay: [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
 
 ### Sprint 0 — Foundation (TAMAM, 2026-05-12 → 2026-05-14)
 
