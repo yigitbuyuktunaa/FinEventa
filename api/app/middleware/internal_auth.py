@@ -1,12 +1,17 @@
 """Internal admin token authentication helpers."""
 
 import secrets
-from typing import Annotated
+from typing import Annotated, Final
 
 from fastapi import Header
 
 from app.config import get_settings
 from app.exceptions import InvalidAPIKey, NotFoundError
+
+# Length cap defense-in-depth: legitimate tokens are 32+ random bytes, but we
+# accept up to 256 to leave headroom. Anything longer is rejected before
+# secrets.compare_digest sees it -- no oracle, no allocation pressure.
+_MAX_TOKEN_LENGTH: Final[int] = 256
 
 
 async def require_internal_admin_token(
@@ -24,5 +29,7 @@ async def require_internal_admin_token(
     if authorization is None or not authorization.startswith("Bearer "):
         raise InvalidAPIKey("Invalid or missing internal admin token.")
     supplied = authorization.removeprefix("Bearer ").strip()
+    if len(supplied) > _MAX_TOKEN_LENGTH:
+        raise InvalidAPIKey("Invalid or missing internal admin token.")
     if not secrets.compare_digest(supplied, expected):
         raise InvalidAPIKey("Invalid or missing internal admin token.")

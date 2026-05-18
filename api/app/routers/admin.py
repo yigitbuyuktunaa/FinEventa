@@ -11,6 +11,9 @@ from app.db.session import get_session
 from app.middleware.internal_auth import require_internal_admin_token
 from app.schemas.admin import AdminStatusSchema, AIConfigStatusSchema, DependencyHealthSchema
 from app.schemas.pagination import Envelope
+from app.utils.logging import get_logger
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
@@ -22,6 +25,7 @@ async def _redis_status(request: Request) -> str:
     try:
         await redis.ping()
     except Exception:
+        logger.warning("admin_status_redis_ping_failed", exc_info=True)
         return "error"
     return "ok"
 
@@ -41,6 +45,7 @@ async def get_internal_status(
     try:
         await session.execute(text("SELECT 1"))
     except Exception:
+        logger.warning("admin_status_postgres_ping_failed", exc_info=True)
         postgres_status = "error"
 
     last_scrape_at = None
@@ -53,6 +58,7 @@ async def get_internal_status(
             notifications_today = await repo.count_today()
             enrichment_status_counts = await repo.count_by_enrichment_status()
         except Exception:
+            logger.warning("admin_status_repository_query_failed", exc_info=True)
             postgres_status = "error"
 
     settings = get_settings()

@@ -5,8 +5,6 @@ Examples:
     python scripts/initial_backfill.py --tickers AKBNK,GARAN --from 2026-05-01 --to 2026-05-02
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 import json
@@ -26,6 +24,7 @@ from app.utils.logging import configure_logging, get_logger
 
 logger = get_logger(__name__)
 DEFAULT_CHECKPOINT_PATH = Path(".kap_backfill_checkpoint.json")
+MAX_LIMIT_PER_DAY = 1000
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -44,6 +43,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--throttle-seconds must be non-negative.")
     if args.limit_per_day <= 0:
         parser.error("--limit-per-day must be positive.")
+    if args.limit_per_day > MAX_LIMIT_PER_DAY:
+        parser.error(f"--limit-per-day must be <= {MAX_LIMIT_PER_DAY}.")
     return args
 
 
@@ -100,7 +101,12 @@ async def run_backfill(args: argparse.Namespace) -> int:
     async with httpx.AsyncClient() as client, AsyncSessionFactory() as session:
         repo = KapNotificationRepository(session)
         scraper = KapArchiveScraper(client, repo)
-        for ticker in tickers:
+        for ticker_index, ticker in enumerate(tickers):
+            # Throttle between ticker transitions too -- otherwise the first
+            # request of each new ticker fires without delay (30 BIST-30
+            # tickers would create 30 instant-fire ticker-boundary requests).
+            if ticker_index > 0:
+                await asyncio.sleep(args.throttle_seconds)
             for day in _date_range(args.from_date, args.to_date):
                 checkpoint_key = f"{ticker}:{day.isoformat()}"
                 if checkpoint_key in completed:
@@ -126,6 +132,8 @@ async def run_backfill(args: argparse.Namespace) -> int:
                 except Exception as exc:
                     # Rollback the in-flight transaction so the next slice
                     # starts on a clean session, then log and continue.
+                    # Log only the exception class -- str(exc) may embed
+                    # HTML fragments or response headers from httpx errors.
                     await session.rollback()
                     total_failures += 1
                     logger.warning(
@@ -133,7 +141,6 @@ async def run_backfill(args: argparse.Namespace) -> int:
                         ticker=ticker,
                         day=day.isoformat(),
                         error_type=type(exc).__name__,
-                        error=str(exc),
                     )
                     await asyncio.sleep(args.throttle_seconds)
                     continue

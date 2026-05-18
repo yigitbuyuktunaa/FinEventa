@@ -257,6 +257,10 @@ async def test_enrich_async_marks_failed_when_final_retry_fails(
     seeded_notifications: list[KapNotification],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """When retries are exhausted, the task returns terminally instead of
+    calling task.retry() again. The row is marked 'failed' with the
+    exception class as last_error.
+    """
     # Arrange
     notification_id = next(row.id for row in seeded_notifications if row.kap_id == "KAP-002")
     session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
@@ -267,9 +271,10 @@ async def test_enrich_async_marks_failed_when_final_retry_fails(
     )
     task = _FakeRetryTask(retries=3)
 
-    # Act / Assert
-    with pytest.raises(RetryRequestedError):
-        await _enrich_async(task, notification_id)
+    # Act
+    result = await _enrich_async(task, notification_id)
 
-    assert isinstance(task.retry_exc, RuntimeError)
+    # Assert
+    assert result == {"status": "failed", "reason": "RuntimeError"}
+    assert task.retry_exc is None  # No retry attempt -- terminal failure path
     assert await _status_by_notification_id(db_session, notification_id) == "failed"

@@ -164,6 +164,22 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _validate_internal_admin_token_entropy(self) -> "Settings":
+        # Only enforced in production. Lower envs may use short tokens for
+        # convenience; production must use a high-entropy secret to keep
+        # the timing-safe comparison meaningful at scale.
+        if (
+            self.APP_ENV == "production"
+            and self.INTERNAL_ADMIN_TOKEN is not None
+            and len(self.INTERNAL_ADMIN_TOKEN) < 32
+        ):
+            raise ValueError(
+                "INTERNAL_ADMIN_TOKEN must be at least 32 characters in production. "
+                'Generate with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+            )
+        return self
+
     # ------------------------------------------------------------------
     # KAP Scraper
     # ------------------------------------------------------------------

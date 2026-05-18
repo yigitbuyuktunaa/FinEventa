@@ -16,21 +16,9 @@ from app.db.models import KapEnrichment, KapNotification
 
 # Valid enrichment status values -- matches the DB CHECK constraint.
 ENRICHMENT_STATUSES = frozenset({"pending", "processing", "done", "failed"})
-KAP_CATEGORY_VALUES = frozenset(
-    {
-        "announcement",
-        "dividend",
-        "agm_egm",
-        "management_change",
-        "capital_increase",
-        "financial_report",
-        "material_event",
-        "share_buyback",
-        "related_party",
-        "regulatory",
-        "other",
-    }
-)
+
+# KAP_CATEGORY_VALUES lives in app.schemas.ai (single source of truth).
+# Callers should import from there.
 
 
 class KapNotificationRepository:
@@ -232,7 +220,10 @@ class KapNotificationRepository:
             limit
         )
         result = await self._session.execute(stmt)
-        return list(result.scalars().all())
+        # .unique() is required by SQLAlchemy 2.0 whenever a joined eager
+        # load (contains_eager) is in play, even though this 1:1 relationship
+        # would not actually expand rows.
+        return list(result.scalars().unique().all())
 
     async def list_pending_enrichment(self, limit: int) -> list[KapNotification]:
         """Return notifications with enrichment_status='pending'.

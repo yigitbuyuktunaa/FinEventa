@@ -1,7 +1,5 @@
 """KAP archive scraper used by one-off historical backfill scripts."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from datetime import date
 

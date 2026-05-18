@@ -304,12 +304,15 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
             current_retries = int(getattr(getattr(task, "request", None), "retries", 0))
             max_retries = int(getattr(task, "max_retries", 0) or 0)
             if current_retries >= max_retries:
+                # Terminal failure: mark row as failed and stop retrying.
                 await notification_repo.mark_enrichment_status(
                     notification_id,
                     "failed",
                     last_error=type(exc).__name__,
                 )
                 await session.commit()
+                return {"status": "failed", "reason": type(exc).__name__}
+            # Retries remain: Celery will re-deliver after default_retry_delay.
             raise task.retry(exc=exc) from exc
 
         # --- Cost breakdown log (cost dashboard signal) -------------------

@@ -6,8 +6,6 @@ Examples:
     python scripts/reprocess.py --ticker AKBNK --status failed
 """
 
-from __future__ import annotations
-
 import argparse
 import asyncio
 from collections.abc import Sequence

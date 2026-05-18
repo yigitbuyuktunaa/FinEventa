@@ -431,6 +431,95 @@ async def test_enrich_raises_ai_parse_error_when_category_invalid() -> None:
         await enricher.enrich("Some content")
 
 
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_confidence_out_of_range() -> None:
+    # Arrange -- confidence 1.5 violates ge=0.0/le=1.0 Pydantic constraint
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 1.5,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_summary_too_short() -> None:
+    # Arrange -- summary_tr is 5 chars, violates min_length=10
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "kisa",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_sentiment_out_of_range() -> None:
+    # Arrange -- sentiment_score 2.0 violates ge=-1.0/le=1.0
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 2.0,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
+@pytest.mark.unit
+async def test_enrich_raises_ai_parse_error_when_extra_field_present() -> None:
+    # Arrange -- extra="forbid" means unknown fields trigger validation error
+    client = _build_anthropic_mock(
+        text=json.dumps(
+            {
+                "summary_tr": "Sirket finansal sonuclarini acikladi.",
+                "summary_en": "The company disclosed financial results.",
+                "sentiment_score": 0.45,
+                "category": "financial_report",
+                "importance": "medium",
+                "confidence": 0.8,
+                "extra_field_from_model": "should be rejected",
+            }
+        )
+    )
+    enricher = _make_enricher(client)
+
+    # Act / Assert
+    with pytest.raises(AIParseError, match="schema validation"):
+        await enricher.enrich("Some content")
+
+
 # ---------------------------------------------------------------------------
 # _parse_json (static method) -- edge cases
 # ---------------------------------------------------------------------------

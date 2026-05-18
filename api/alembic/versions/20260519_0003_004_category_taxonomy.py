@@ -5,8 +5,6 @@ Revises: 003
 Create Date: 2026-05-19 00:03:00.000000
 """
 
-from __future__ import annotations
-
 from alembic import op
 
 # revision identifiers, used by Alembic.
