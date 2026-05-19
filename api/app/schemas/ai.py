@@ -4,31 +4,32 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+# Category v2 (migration 005): 9 values.
+# agm_egm, share_buyback, capital_increase, management_change, related_party
+# are collapsed into corporate_action; fine-grain detail moves to event_subtype.
+# macro_data is new: captures country-level economic data events (TCMB, TuIK).
+# merger_acquisition is new: was missing from v1 (mapped to 'other' if downgraded).
 KapCategory = Literal[
     "announcement",
     "dividend",
-    "agm_egm",
-    "management_change",
-    "capital_increase",
+    "corporate_action",
     "financial_report",
     "material_event",
-    "share_buyback",
-    "related_party",
     "regulatory",
+    "merger_acquisition",
+    "macro_data",
     "other",
 ]
 
 KAP_CATEGORY_VALUES: tuple[str, ...] = (
     "announcement",
     "dividend",
-    "agm_egm",
-    "management_change",
-    "capital_increase",
+    "corporate_action",
     "financial_report",
     "material_event",
-    "share_buyback",
-    "related_party",
     "regulatory",
+    "merger_acquisition",
+    "macro_data",
     "other",
 )
 

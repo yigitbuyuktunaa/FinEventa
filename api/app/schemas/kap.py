@@ -11,17 +11,22 @@ class KapNotificationResponseSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    kap_id: str
+    kap_id: str | None
     ticker: str | None
     subject: str | None
     published_at: AwareDatetime
     enrichment_status: str
+    # Multi-source fields added in migration 005.
+    source: str
+    filing_type: str | None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def source_url(self) -> str:
-        """Public KAP URL for this notification."""
-        return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        """Public KAP URL for this notification, or empty string for non-KAP sources."""
+        if self.kap_id:
+            return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        return ""
 
 
 class KapEnrichmentResponseSchema(BaseModel):
@@ -34,6 +39,8 @@ class KapEnrichmentResponseSchema(BaseModel):
     summary_en: str | None
     sentiment_score: float | None
     category: str | None
+    # event_subtype captures fine-grain detail for corporate_action category rows.
+    event_subtype: str | None
     importance: str | None
 
 
@@ -47,7 +54,7 @@ class KapNotificationDetailResponseSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    kap_id: str
+    kap_id: str | None
     ticker: str | None
     subject: str | None
     content: str | None
@@ -55,10 +62,15 @@ class KapNotificationDetailResponseSchema(BaseModel):
     published_at: AwareDatetime
     fetched_at: AwareDatetime
     enrichment_status: str
+    # Multi-source fields added in migration 005.
+    source: str
+    filing_type: str | None
     enrichment: KapEnrichmentResponseSchema | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def source_url(self) -> str:
-        """Public KAP URL for this notification."""
-        return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        """Public KAP URL for this notification, or empty string for non-KAP sources."""
+        if self.kap_id:
+            return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        return ""

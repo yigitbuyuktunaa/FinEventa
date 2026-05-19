@@ -120,6 +120,9 @@ class AIEnrichmentResult:
     cost_usd: float
     model: str
     prompt_version: str
+    # event_subtype captures fine-grain detail for corporate_action rows.
+    # Populated by the AI prompt in PR-5; defaults to None until then.
+    event_subtype: str | None = None
 
 
 # ---------------------------------------------------------------------------
