@@ -283,23 +283,48 @@ class KapNotificationRepository:
 
     async def upsert(
         self,
-        kap_id: str,
+        *,
+        source: str = "kap",
+        external_id: str | None = None,
+        kap_id: str | None = None,
         ticker: str | None,
         subject: str | None,
         content: str | None,
         raw_html: str | None,
         pdf_urls: list[str],
         published_at: datetime,
+        filing_type: str | None = None,
     ) -> KapNotification:
-        """Insert or update a KAP notification, keyed on kap_id.
+        """Insert or update a filing notification, keyed on (source, external_id).
 
         Conflict resolution updates all mutable fields.  The enrichment_status
         is NOT updated on conflict so a re-scraped notification does not reset
         an in-progress enrichment.  The caller must commit the session.
+
+        The (source, external_id) composite is the natural dedup key (backed by
+        unique index uq_filings_source_external).  For KAP-origin rows the
+        caller may omit external_id; it defaults to kap_id.  New source adapters
+        (SEC, TCMB) must always supply external_id explicitly.
+
+        Raises ValueError when neither external_id nor kap_id is provided,
+        because every filing must be addressable by the dedup index.
         """
+        effective_external_id: str
+        if external_id is not None:
+            effective_external_id = external_id
+        elif kap_id is not None:
+            # KAP backward-compat: use kap_id as the external identifier.
+            effective_external_id = kap_id
+        else:
+            raise ValueError(
+                "upsert() requires either external_id or kap_id to key the row."
+            )
+
         stmt = (
             pg_insert(KapNotification)
             .values(
+                source=source,
+                external_id=effective_external_id,
                 kap_id=kap_id,
                 ticker=ticker,
                 subject=subject,
@@ -307,16 +332,19 @@ class KapNotificationRepository:
                 raw_html=raw_html,
                 pdf_urls=pdf_urls,
                 published_at=published_at,
+                filing_type=filing_type,
             )
             .on_conflict_do_update(
-                index_elements=["kap_id"],
+                index_elements=["source", "external_id"],
                 set_={
+                    "kap_id": kap_id,
                     "ticker": ticker,
                     "subject": subject,
                     "content": content,
                     "raw_html": raw_html,
                     "pdf_urls": pdf_urls,
                     "published_at": published_at,
+                    "filing_type": filing_type,
                 },
             )
             .returning(KapNotification)
@@ -483,12 +511,16 @@ class KapEnrichmentRepository:
         output_tokens: int | None = None,
         latency_ms: int | None = None,
         confidence_score: float | None = None,
+        event_subtype: str | None = None,
     ) -> KapEnrichment:
         """Insert a new enrichment record.
 
         notification_id is the PK; a second call for the same ID will raise
         IntegrityError.  The AI worker must check for an existing enrichment
         before calling this.  The caller must commit the session.
+
+        event_subtype captures fine-grain sub-category for corporate_action rows
+        (e.g. 'agm_egm', 'share_buyback'). Pass None for other categories.
         """
         enrichment = KapEnrichment(
             notification_id=notification_id,
@@ -496,6 +528,7 @@ class KapEnrichmentRepository:
             summary_en=summary_en,
             sentiment_score=sentiment_score,
             category=category,
+            event_subtype=event_subtype,
             importance=importance,
             ai_model=ai_model,
             ai_cost_usd=ai_cost_usd,

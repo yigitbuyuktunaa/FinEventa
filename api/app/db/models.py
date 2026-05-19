@@ -6,6 +6,7 @@ Relationships are defined with Mapped[] type annotations.
 Sprint 0 scope: Company, KapNotification, KapEnrichment.
 Sprint 1 scope: User, ApiKey, Subscription, ApiUsage.
 Sprint 1+ scope: FinancialAnalysis.
+Sprint 3 scope: SecCompany.
 
 Refer to README.md Section 6 (Veri Modeli) for the canonical DDL.
 """
@@ -91,12 +92,24 @@ class Company(TimestampMixin, Base):
 
 
 class KapNotification(Base):
-    """Raw KAP disclosure notification fetched by the scraper."""
+    """Raw filing notification fetched by an ingestion adapter.
+
+    source identifies the data provider (kap, sec_edgar, tcmb_evds, tuik).
+    external_id is the provider-scoped unique identifier for this filing.
+    The composite (source, external_id) is the natural dedup key (unique index
+    uq_filings_source_external in the DB).
+
+    kap_id is retained for KAP-origin rows and is nullable so that non-KAP
+    sources (SEC, TCMB, TuIK) do not need to populate it.
+    """
 
     __tablename__ = "kap_notifications"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    kap_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    # kap_id is nullable: non-KAP sources do not have a KAP identifier.
+    # The DB-level UNIQUE constraint on kap_id was dropped in migration 005;
+    # deduplication now uses the (source, external_id) composite index.
+    kap_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     ticker: Mapped[str | None] = mapped_column(
         String(10),
         ForeignKey("companies.ticker", ondelete="SET NULL"),
@@ -134,6 +147,17 @@ class KapNotification(Base):
         server_default="0",
     )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Multi-source fields added in migration 005.
+    source: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        server_default="kap",
+    )
+    filing_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # external_id is NOT NULL at the DB level (enforced after backfill in migration 005).
+    # The model declares it nullable=True because SQLAlchemy autogenerate is not used
+    # for this migration; the DB constraint is managed exclusively by Alembic.
+    external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     company: Mapped["Company | None"] = relationship(
         "Company",
@@ -153,6 +177,10 @@ class KapNotification(Base):
             "enrichment_status IN ('pending', 'processing', 'done', 'failed')",
             name="ck_kap_notifications_enrichment_status",
         ),
+        CheckConstraint(
+            "source IN ('kap', 'sec_edgar', 'tcmb_evds', 'tuik')",
+            name="ck_filings_source",
+        ),
         Index("idx_kap_ticker_date", "ticker", "published_at"),
         Index("idx_kap_published", "published_at"),
         # Partial index: pending rows are the worker's primary scan target.
@@ -161,11 +189,16 @@ class KapNotification(Base):
             "enrichment_status",
             postgresql_where="enrichment_status = 'pending'",
         ),
+        # Dedup key for multi-source ingestion (migration 005).
+        UniqueConstraint("source", "external_id", name="uq_filings_source_external"),
+        # Multi-source query indexes added in migration 005.
+        Index("idx_filings_source_ticker_date", "source", "ticker", "published_at"),
+        Index("idx_filings_source_type_date", "source", "filing_type", "published_at"),
     )
 
 
 class KapEnrichment(Base):
-    """AI-generated enrichment for a single KAP notification."""
+    """AI-generated enrichment for a single filing notification."""
 
     __tablename__ = "kap_enrichments"
 
@@ -181,6 +214,10 @@ class KapEnrichment(Base):
         nullable=True,
     )
     category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # event_subtype captures fine-grain sub-category for corporate_action rows.
+    # e.g. 'agm_egm', 'share_buyback', 'capital_increase', 'management_change',
+    # 'related_party_transaction'. Other categories leave this NULL.
+    event_subtype: Mapped[str | None] = mapped_column(String(50), nullable=True)
     importance: Mapped[str | None] = mapped_column(String(10), nullable=True)
     ai_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
     ai_cost_usd: Mapped[float | None] = mapped_column(Numeric(10, 6), nullable=True)
@@ -210,17 +247,55 @@ class KapEnrichment(Base):
             "importance IS NULL OR importance IN ('low', 'medium', 'high')",
             name="ck_kap_enrichments_importance",
         ),
+        # Category v2 (migration 005): 9 values. agm_egm/share_buyback/capital_increase/
+        # management_change/related_party are now captured as event_subtype under
+        # the corporate_action umbrella.
         CheckConstraint(
-            "category IS NULL OR category IN ('announcement', 'dividend', 'agm_egm', "
-            "'management_change', 'capital_increase', 'financial_report', "
-            "'material_event', 'share_buyback', 'related_party', 'regulatory', 'other')",
-            name="ck_kap_enrichments_category",
+            "category IS NULL OR category IN ("
+            "'announcement', 'dividend', 'corporate_action', 'financial_report', "
+            "'material_event', 'regulatory', 'merger_acquisition', 'macro_data', 'other'"
+            ")",
+            name="ck_kap_enrichments_category_v2",
         ),
         CheckConstraint(
             "confidence_score IS NULL OR (confidence_score >= 0.0 AND confidence_score <= 1.0)",
             name="ck_kap_enrichments_confidence_score",
         ),
         UniqueConstraint("notification_id", name="uq_kap_enrichments_notification_id"),
+    )
+
+
+class SecCompany(TimestampMixin, Base):
+    """SEC EDGAR company record, keyed by CIK.
+
+    exchange and sic_code are nullable because company_tickers.json (the bulk
+    download used for initial sync) does not include them. They are populated
+    later from the company submissions detail endpoint.
+    """
+
+    __tablename__ = "sec_companies"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # CIK is zero-padded to 10 digits by SEC convention.
+    cik: Mapped[str] = mapped_column(String(10), unique=True, nullable=False)
+    ticker: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    exchange: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    sic_code: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    last_synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    __table_args__ = (
+        # Partial index: NULL tickers are excluded (no useful lookup target).
+        Index(
+            "idx_sec_companies_ticker",
+            "ticker",
+            postgresql_where="ticker IS NOT NULL",
+        ),
+        Index("idx_sec_companies_synced", "last_synced_at"),
     )
 
 

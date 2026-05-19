@@ -58,5 +58,7 @@ async def test_sprint_2_category_and_confidence_constraints_exist(
     constraint_names = {row[0] for row in result.fetchall()}
 
     # Assert
-    assert "ck_kap_enrichments_category" in constraint_names
+    # ck_kap_enrichments_category was renamed to ck_kap_enrichments_category_v2
+    # in migration 005 (Sprint 3 PR-2, category taxonomy v2).
+    assert "ck_kap_enrichments_category_v2" in constraint_names
     assert "ck_kap_enrichments_confidence_score" in constraint_names
