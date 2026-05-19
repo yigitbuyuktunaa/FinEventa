@@ -316,9 +316,7 @@ class KapNotificationRepository:
             # KAP backward-compat: use kap_id as the external identifier.
             effective_external_id = kap_id
         else:
-            raise ValueError(
-                "upsert() requires either external_id or kap_id to key the row."
-            )
+            raise ValueError("upsert() requires either external_id or kap_id to key the row.")
 
         stmt = (
             pg_insert(KapNotification)

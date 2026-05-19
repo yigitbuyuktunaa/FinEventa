@@ -136,8 +136,7 @@ async def test_migration_005_category_v2_check_rejects_agm_egm(
     with pytest.raises(IntegrityError):
         await db_session.execute(
             text(
-                "INSERT INTO kap_enrichments (notification_id, category)"
-                " VALUES (:nid, 'agm_egm')"
+                "INSERT INTO kap_enrichments (notification_id, category) VALUES (:nid, 'agm_egm')"
             ).bindparams(nid=notif.id)
         )
 
@@ -180,8 +179,8 @@ async def test_migration_005_sec_company_insert_happy_path(
         cik="0000320193",
         ticker="AAPL",
         name="Apple Inc.",
-        exchange=None,   # nullable: not available from company_tickers.json
-        sic_code=None,   # nullable: populated later from submissions detail
+        exchange=None,  # nullable: not available from company_tickers.json
+        sic_code=None,  # nullable: populated later from submissions detail
     )
 
     # Act
@@ -191,8 +190,9 @@ async def test_migration_005_sec_company_insert_happy_path(
 
     # Assert
     result = await db_session.execute(
-        text("SELECT cik, ticker, name, exchange, sic_code FROM sec_companies WHERE cik = :cik")
-        .bindparams(cik="0000320193")
+        text(
+            "SELECT cik, ticker, name, exchange, sic_code FROM sec_companies WHERE cik = :cik"
+        ).bindparams(cik="0000320193")
     )
     row = result.fetchone()
     assert row is not None
@@ -333,9 +333,7 @@ def test_migration_005_round_trip() -> None:
                 )
             )
             notif_row = conn.execute(
-                sa.text(
-                    "SELECT id FROM kap_notifications WHERE kap_id = 'ROUND-TRIP-001'"
-                )
+                sa.text("SELECT id FROM kap_notifications WHERE kap_id = 'ROUND-TRIP-001'")
             ).fetchone()
             assert notif_row is not None
             notif_id = notif_row[0]
@@ -361,9 +359,7 @@ def test_migration_005_round_trip() -> None:
                 )
             )
             notif_row2 = conn.execute(
-                sa.text(
-                    "SELECT id FROM kap_notifications WHERE kap_id = 'ROUND-TRIP-002'"
-                )
+                sa.text("SELECT id FROM kap_notifications WHERE kap_id = 'ROUND-TRIP-002'")
             ).fetchone()
             assert notif_row2 is not None
             notif_id2 = notif_row2[0]

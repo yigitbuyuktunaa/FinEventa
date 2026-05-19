@@ -97,16 +97,12 @@ def upgrade() -> None:
     # ------------------------------------------------------------------
     # 5. Enforce NOT NULL on external_id now that backfill is complete
     # ------------------------------------------------------------------
-    op.execute(
-        text("ALTER TABLE kap_notifications ALTER COLUMN external_id SET NOT NULL")
-    )
+    op.execute(text("ALTER TABLE kap_notifications ALTER COLUMN external_id SET NOT NULL"))
 
     # ------------------------------------------------------------------
     # 6. Drop NOT NULL from kap_id (Decision #1)
     # ------------------------------------------------------------------
-    op.execute(
-        text("ALTER TABLE kap_notifications ALTER COLUMN kap_id DROP NOT NULL")
-    )
+    op.execute(text("ALTER TABLE kap_notifications ALTER COLUMN kap_id DROP NOT NULL"))
 
     # ------------------------------------------------------------------
     # 7. Add event_subtype column to kap_enrichments (nullable)
@@ -286,12 +282,8 @@ def downgrade() -> None:
     op.drop_table("sec_companies")
 
     # 2. Drop new indexes and constraints on kap_notifications
-    op.drop_index(
-        "idx_filings_source_type_date", table_name="kap_notifications", if_exists=True
-    )
-    op.drop_index(
-        "idx_filings_source_ticker_date", table_name="kap_notifications", if_exists=True
-    )
+    op.drop_index("idx_filings_source_type_date", table_name="kap_notifications", if_exists=True)
+    op.drop_index("idx_filings_source_ticker_date", table_name="kap_notifications", if_exists=True)
     op.drop_constraint("uq_filings_source_external", "kap_notifications", type_="unique")
 
     # 3. Drop source CHECK constraint
@@ -310,11 +302,7 @@ def downgrade() -> None:
 
     # 5. Handle merger_acquisition (did not exist in v1 enum; map to 'other')
     op.execute(
-        text(
-            "UPDATE kap_enrichments"
-            " SET category = 'other'"
-            " WHERE category = 'merger_acquisition'"
-        )
+        text("UPDATE kap_enrichments SET category = 'other' WHERE category = 'merger_acquisition'")
     )
 
     # 6. Reverse-map corporate_action back to original 5 categories
@@ -346,9 +334,7 @@ def downgrade() -> None:
 
     # 8. Re-apply NOT NULL on kap_id
     #    Will fail if any row has kap_id = NULL -- intentional.
-    op.execute(
-        text("ALTER TABLE kap_notifications ALTER COLUMN kap_id SET NOT NULL")
-    )
+    op.execute(text("ALTER TABLE kap_notifications ALTER COLUMN kap_id SET NOT NULL"))
 
     # 9. Restore kap_id UNIQUE constraint
     op.create_unique_constraint(
