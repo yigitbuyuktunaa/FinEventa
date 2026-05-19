@@ -1,4 +1,4 @@
-# SPRINT.md - BorsaData API
+# SPRINT.md - FinEventa API
 
 > Mevcut sprint'in hedeflerini, görev listesini ve Definition of Done'unu tutar.
 > Her oturum başında bu dosyayı oku.
@@ -7,110 +7,331 @@
 
 ## Mevcut Sprint
 
-**Sprint 3 — Data Depth + Real-time + Bilanço**
-**Süre:** 2 hafta (2026-06-02 → 2026-06-15)
-**Status:** Başlamadı. Demo sonrası başlayacak.
+**Sprint 3 — Multi-Source Foundation + SEC + TCMB**
+**Süre:** 3 hafta (2026-05-19 → 2026-06-08)
+**Status:** Plan onaylandı (2026-05-19), implementation başlayacak.
 **Versiyon hedefi:** v0.4.0
+**Repo:** Private kalır (Yiğit kararı 2026-05-19).
+**Marka adı:** FinEventa (BorsaData → FinEventa pivot bu sprintte).
 
 ---
 
 ## Sprint 3 Hedefi
 
-Demo'da gösterilen sistem üzerine **derinlik (geçmiş veri) + canlılık (WebSocket) + zenginlik (bilanço)** ekleyerek "ciddi finansal API" konumlanmasına geçmek.
+Mevcut tek-kaynak BIST-merkezli mimariden multi-source event-driven platform'a evrilim. Sprint sonu başarı kriteri: **"event subscription var"** değil, **"multi-source ingestion gerçekten güvenilir çalışıyor."**
 
-Sprint sonunda hedef:
+Sprint 3 sonunda:
+- FinEventa marka identity uygulanmış (title, README, docs, version)
+- SEC EDGAR 8-K filings ingestion + AI enrichment canlı
+- TCMB EVDS 4 makro indicator ingestion + AI yorum canlı
+- TÜİK placeholder adapter + manuel seed (Sprint 4'te full automation)
+- KAP scraper kodu **silinmedi**, pasif tutuldu (MKK lisansı gelirse aktive olur)
+- Generic `/v1/filings` endpoint multi-source filter ile çalışıyor
+- Legacy `/v1/kap/notifications` aynen çalışıyor (backward compat zero downtime)
+- Category taxonomy v2 (`category` + `filing_type` + `event_subtype` 3-field model)
 
-- Müşteri "AKBNK son 1 yılı" diyince gerçek 12 ay veri geliyor
-- Real-time KAP push (WebSocket) ile algo trader'lar 1 saniye gecikmeyle akış alıyor
-- Bilanço PDF'leri yapısal veri + AI özet olarak servisleniyor
-- Single-call AI production-validated, eski 3 method temizleniyor
+Sprint 3'te **YOK** (Sprint 4'e bırakıldı):
+- Webhook subscription CRUD + delivery worker
+- Stripe billing + signup flow
+- Telegram bot
+- Dashboard MVP
+- Mintlify public docs
+- Eski AI method (`summarize`, `sentiment`, `classify`) cleanup
 
 ---
 
-## Görev Listesi
+## ICP + Pozisyonlama
 
-### A. Cleanup (Sprint 2 borçları)
+**FinEventa = Developer-first finansal event API.** Stripe/Linear/PagerDuty modeli (event-driven API).
 
-- [ ] Eski `summarize()`, `sentiment()`, `classify()` method'larını ve 4 prompt dosyasını sil
-- [ ] `test_ai_enricher.py` test'lerini `enrich()` ile yeniden yaz
-- [ ] `_utcnow()` naive datetime + TIMESTAMPTZ kolonları sweep audit (Sprint 1'den devredilen tech debt)
+**Hedef ICP:**
+- Türkiye'den yurtdışı pazarlara yatırım yapan bireysel quant developer (~500-1000 kişi)
+- Küçük Türk fintech şirketleri (US pazar takip eden, ~50-100 şirket)
+- Türk PE/VC firmaları (US public companies izleyen, ~20-50 firma)
+- Yurtdışı çalışan Türk dev (kişisel kullanım, ~2000-5000)
 
-### B. Data Depth
+**Rakipler:** koyfin, finchat.io, sec-api.io (US odaklı). **Boşluk:** Türkçe AI özet + bilingual + Türk pazar düşmanı olmayan multi-source.
 
-- [ ] **Production backfill run** BIST 30 son 6 ay (ANTHROPIC_API_KEY geldikten sonra)
-- [ ] **Demo QA** 100 enrichment row sanity check
-- [ ] **Production-grade backfill mekanizması** API endpoint trigger + queue split + multi-worker
-- [ ] **Cursor pagination** `/v1/kap/notifications?cursor=...` (büyük dataset için)
-- [ ] **`/v1/kap/notifications/search`** full-text PostgreSQL ts_vector
-- [ ] **`/v1/kap/categories`** taxonomy expose endpoint
+---
 
-### C. Real-time
+## Category Taxonomy v2 (3-Field Model)
 
-- [ ] **WebSocket stream** `/v1/stream/kap` connection management + heartbeat
-- [ ] Redis pub/sub backplane (scraper → broadcaster)
-- [ ] Tier-based connection limit (free 0, hobby 1, startup 5, pro 20, enterprise unlimited)
-- [ ] **Scraper worker Celery Beat'e bağlanması** (şu an manuel)
+| Field | Tip | Niçin |
+|---|---|---|
+| `category` | VARCHAR(50) + CHECK | Public, stabil, source-agnostic. 9 değer enum. |
+| `filing_type` | VARCHAR(50) free, source-specific | `8-K`, `10-K`, `macro_indicator`, `statistical_bulletin`, vb. |
+| `event_subtype` | VARCHAR(50) nullable | AI ince semantik: `bankruptcy`, `regulation_fd`, `agm_egm`, vb. |
 
-### D. Bilanço Analizi
+**Final category v2 enum (9 değer):**
 
-- [ ] **`services/pdf_analyzer.py`** pdfplumber + tablo extraction (revenue, profit, equity, debt)
-- [ ] **`prompts/financial_analyze_v1.txt`** AI summary prompt
-- [ ] **`POST /v1/financials/analyze`** PDF upload + parse + AI
-- [ ] **`GET /v1/companies/{ticker}/financials/latest`** son bilanço
-- [ ] KAP'tan otomatik bilanço tespiti (category='financial_report' tetikleyici)
+```
+announcement       — generic kurumsal bildirim
+dividend           — kar payı
+corporate_action   — AGM, EGM, sermaye artırımı, buyback, yönetim değişikliği
+financial_report   — bilanço, çeyrek sonuçlar
+material_event     — beklenmedik önemli olay (bankruptcy dahil)
+regulatory         — SPK/SEC ihtarı, ceza, regulation_fd
+merger_acquisition — M&A, ihale, satın alma
+macro_data         — TÜFE, faiz, döviz, GSYH (Yiğit kararı: ayrı kategori)
+other              — kategorize edilemeyen
+```
 
-### E. Genel
+**Sprint 2 v1 → Sprint 3 v2 mapping (data migration):**
 
-- [ ] **`/v1/events`** ve `/v1/events/{id}` FinEventa-vibe abstraction
-- [ ] CI smoke test scripti (`scripts/smoke_test.py` post-deploy curl seti)
-- [ ] Worker scale-out hazırlığı (Beat ayrı process'e bölme, multi-worker config)
+| v1 category | v2 category | v2 event_subtype |
+|---|---|---|
+| `agm_egm` | `corporate_action` | `agm_egm` |
+| `share_buyback` | `corporate_action` | `share_buyback` |
+| `capital_increase` | `corporate_action` | `capital_increase` |
+| `management_change` | `corporate_action` | `management_change` |
+| `related_party` | `corporate_action` | `related_party_transaction` |
+| Diğer 6 | aynen kalır | null |
+
+---
+
+## Görev Listesi (9 PR Sıralı)
+
+PR sıralaması bilinçli: generic endpoint SEC'ten önce açılır ki adapter geldiğinde oturacağı API yüzeyi hazır olur.
+
+### PR-1 — Brand pivot + version (1 gün)
+
+- `api/app/main.py` → `title="FinEventa API"`, description revize
+- `README.md` → "BorsaData" → "FinEventa", ICP paragrafı, pozisyon
+- `pyproject.toml` → `name = "finevent-api"`, `version = "0.4.0"`
+- `docs/brand.md` (yeni) → vizyon, ICP, marka değerleri
+- `api/app/routers/health.py` + `tests/integration/test_health_endpoint.py` → version `"0.4.0"`
+
+### PR-2 — Migration 005 + category v2 + sec_companies (2 gün)
+
+**Kritik düzeltme (Yiğit critique #2):** Migration sırası önemli. Yanlış sıra → CHECK constraint ihlali.
+
+**Doğru sıra:**
+
+```sql
+-- 1. Yeni column'lar (constraint'ler henüz yok)
+ALTER TABLE kap_notifications ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'kap';
+ALTER TABLE kap_notifications ADD COLUMN filing_type VARCHAR(50);
+ALTER TABLE kap_notifications ADD COLUMN external_id VARCHAR(100);
+ALTER TABLE kap_enrichments ADD COLUMN event_subtype VARCHAR(50);
+
+-- 2. Backfill external_id (Yiğit critique #5: kap_id null edge case fallback)
+UPDATE kap_notifications SET external_id = COALESCE(kap_id, id::text)
+  WHERE external_id IS NULL;
+ALTER TABLE kap_notifications ALTER COLUMN external_id SET NOT NULL;
+
+-- 3. UPDATE eski category v2 mapping BEFORE dropping/adding CHECK
+UPDATE kap_enrichments
+SET
+  event_subtype = CASE category
+    WHEN 'agm_egm' THEN 'agm_egm'
+    WHEN 'share_buyback' THEN 'share_buyback'
+    WHEN 'capital_increase' THEN 'capital_increase'
+    WHEN 'management_change' THEN 'management_change'
+    WHEN 'related_party' THEN 'related_party_transaction'
+    ELSE event_subtype
+  END,
+  category = CASE category
+    WHEN 'agm_egm' THEN 'corporate_action'
+    WHEN 'share_buyback' THEN 'corporate_action'
+    WHEN 'capital_increase' THEN 'corporate_action'
+    WHEN 'management_change' THEN 'corporate_action'
+    WHEN 'related_party' THEN 'corporate_action'
+    ELSE category
+  END;
+
+-- 4. Eski CHECK drop, v2 CHECK ekle
+ALTER TABLE kap_enrichments DROP CONSTRAINT ck_kap_enrichments_category;
+ALTER TABLE kap_enrichments ADD CONSTRAINT ck_kap_enrichments_category_v2
+  CHECK (category IS NULL OR category IN (
+    'announcement', 'dividend', 'corporate_action', 'financial_report',
+    'material_event', 'regulatory', 'merger_acquisition', 'macro_data', 'other'
+  ));
+
+-- 5. Source CHECK + indexes
+ALTER TABLE kap_notifications ADD CONSTRAINT ck_filings_source
+  CHECK (source IN ('kap', 'sec_edgar', 'tcmb_evds', 'tuik'));
+ALTER TABLE kap_notifications DROP CONSTRAINT IF EXISTS kap_notifications_kap_id_key;
+CREATE UNIQUE INDEX uq_filings_source_external ON kap_notifications(source, external_id);
+CREATE INDEX idx_filings_source_ticker_date ON kap_notifications(source, ticker, published_at DESC);
+CREATE INDEX idx_filings_source_type_date ON kap_notifications(source, filing_type, published_at DESC);
+
+-- 6. SEC companies (exchange + sic_code nullable, Yiğit critique #4)
+CREATE TABLE sec_companies (
+    id BIGSERIAL PRIMARY KEY,
+    cik VARCHAR(10) UNIQUE NOT NULL,
+    ticker VARCHAR(10),
+    name VARCHAR(255) NOT NULL,
+    exchange VARCHAR(50),       -- NULL kabul (company_tickers.json vermez)
+    sic_code VARCHAR(10),       -- NULL kabul (submissions detail'inden gelir)
+    last_synced_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_sec_companies_ticker ON sec_companies(ticker) WHERE ticker IS NOT NULL;
+CREATE INDEX idx_sec_companies_synced ON sec_companies(last_synced_at);
+```
+
+**Downgrade (Yiğit critique #3): kayıplı kabul.** `corporate_action` → eski 5 kategoriye `event_subtype` varsa map edilebilir, yoksa best-effort. Test "çalışıyor mu" kontrolü, "birebir restore" beklenmez.
+
+### PR-3 — Source registry + ParsedFiling (2 gün)
+
+- `api/app/services/sources/` paketi açılır
+- `base.py` — `SourceAdapter` abstract, `ParsedFiling` dataclass
+- `kap.py` — mevcut `KapScraper` kodu buraya taşınır, `KapAdapter` wrapper
+- `KapNotification` model class aynen kalır, `__tablename__='kap_notifications'`, sadece kolonlar genişler
+- Source registry: env-driven enable/disable per source (`KAP_SCRAPING_ENABLED=false` default)
+- Tests: registry resolution, adapter contract conformance
+
+### PR-4 — Generic `/v1/filings` endpoint (1 gün)
+
+SEC adapter'dan ÖNCE açılır ki API yüzeyi hazır olsun.
+
+- `GET /v1/filings?source=&ticker=&filing_type=&category=&from=&to=&limit=&offset=`
+- `GET /v1/filings/latest?source=&limit=`
+- `GET /v1/filings/{id}` + `/summary`, `/sentiment`, `/classify`
+- Legacy `/v1/kap/notifications/*` aynen kalır
+- Tests: source filter, multi-source aggregation, legacy behavior preservation
+
+### PR-5 — Source-aware AI prompt routing (1 gün)
+
+- `prompts/enrich_v1.txt` → generic fallback
+- `prompts/enrich_kap_v1.txt` → KAP context (Türkçe)
+- `prompts/enrich_sec_edgar_v1.txt` → SEC context (US)
+- `prompts/enrich_tcmb_v1.txt` → makro veri yorumu
+- `prompts/enrich_tuik_v1.txt` → istatistiksel bülten
+- `AIEnricher.enrich(content, source)` source bazlı prompt seçer
+- Tests: her source için doğru prompt seçildi mi
+
+### PR-6 — SEC EDGAR 8-K adapter (7 gün)
+
+**Kritik (Yiğit critique #6):** SEC User-Agent kodda hardcode değil, env-driven.
+
+- `services/sources/sec_edgar.py` (~300 satır)
+- Endpoints:
+  - `https://www.sec.gov/files/company_tickers.json` ticker/CIK mapping
+  - `https://data.sec.gov/submissions/CIK##########.json` şirket submissions
+  - `https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&output=atom` son 8-K'lar
+- Auth: `User-Agent: {SEC_USER_AGENT}` env'den
+- Settings: `SEC_USER_AGENT: str | None`, validator `APP_ENV=production` ise non-empty zorunlu
+- `.env.example`: `SEC_USER_AGENT="FinEventa contact@example.com"` placeholder
+- Rate limit: 10 req/sn (SEC policy), httpx semaphore
+- `scripts/seed_sec_companies.py` company_tickers.json indir, sec_companies seed
+- Beat task: `refresh_sec_companies` haftalık, stale refresh
+- AI prompt: `enrich_sec_edgar_v1.txt`
+- Fixtures: `tests/fixtures/sec_edgar/` 8-K HTML + index.json + atom feed örnekleri
+- Tests: 15-20 (parsing, rate limit, CIK lookup, AI integration)
+
+### PR-7 — TCMB EVDS adapter (4 gün)
+
+**Kritik (Yiğit critique):** tarih formatı `dd-mm-yyyy`, ISO değil.
+
+- `services/sources/tcmb_evds.py` (~200 satır)
+- Settings: `TCMB_EVDS_API_KEY: str | None`
+- 4 indicator:
+  - `TP.FG.J0` TÜFE (aylık)
+  - `TP.APIFON1` TCMB politika faizi (karar günü)
+  - `TP.DK.USD.A` USD/TRY (günlük)
+  - `TP.AB.A2.K` Brüt döviz rezervleri (haftalık)
+- `_format_date(d: date) -> str` → `d.strftime("%d-%m-%Y")`
+- Endpoint: `evds2.tcmb.gov.tr/service/evds/series={code}&startDate=&endDate=&type=json&key=`
+- AI prompt: `enrich_tcmb_v1.txt`
+- `/v1/macro-indicators` specialized endpoint
+- Fixtures + tests: 10-15
+
+### PR-8 — TÜİK placeholder (2 gün)
+
+- `services/sources/tuik.py` interface uyumlu iskelet
+- `scripts/seed_tuik_samples.py` 5-10 manuel bülten JSON → DB seed
+- AI prompt: `enrich_tuik_v1.txt`
+- `docs/sources/tuik.md` — Sprint 4 full automation notu
+- Tests: 5-8
+
+### PR-9 — Docs + smoke script (2 gün)
+
+- `docs/architecture.md` UPDATE — multi-source mimari
+- `docs/api-reference.md` UPDATE — `/v1/filings` + `/v1/macro-indicators` + `/v1/sec-companies`
+- `docs/brand.md` (yeni) — FinEventa vizyonu
+- `docs/sources/` klasörü — `kap.md`, `sec_edgar.md`, `tcmb_evds.md`, `tuik.md`
+- `docs/configuration.md` UPDATE — `SEC_USER_AGENT`, `TCMB_EVDS_API_KEY`
+- `docs/operations-runbook.md` UPDATE
+- `scripts/multi_source_smoke.py` — end-to-end smoke
+- `docs/sprint-3-closeout.md` (sprint sonunda)
+
+---
+
+## Yiğit Critique Notları (Plan İçi Korunuyor)
+
+1. **macro_data ayrı category** — şirket olayı değil, müşteri filter mantıklı
+2. **Migration UPDATE eski category v2'ye map etmeli** — sıra: column ekle → UPDATE → CHECK drop → CHECK add
+3. **Downgrade kayıplı kabul** — `corporate_action` → eski 5 kategoriye deterministik dönmez
+4. **sec_companies exchange + sic_code nullable** — company_tickers.json vermez
+5. **external_id COALESCE(kap_id, id::text) fallback** — null edge case
+6. **SEC User-Agent env-driven** — hardcode yok, production validator
+7. **Webhook Sprint 4'e** — sprint odağı multi-source ingestion güvenilirliği
 
 ---
 
 ## Definition of Done (Sprint 3)
 
-- Sprint 2'de DEPRECATED işaretlenen 3 AI method silinmiş, sadece `enrich()` kaldı
-- BIST 30 son 6 ay veri DB'de + AI enriched
-- Cursor pagination ile 100K+ row sorguları sub-100ms
-- WebSocket stream production'da kararlı (1 saatlik bağlantı stable)
-- Bilanço PDF'i yapısal JSON + AI özet olarak servisleniyor
-- `/v1/events` endpoint canlı
-- CI coverage %80+ korundu
+- Migration 005 round-trip (upgrade + downgrade) test edilmiş
+- KAP scraper kodu silinmedi, Beat schedule'da disabled
+- Legacy `/v1/kap/notifications/*` aynen çalışıyor (zero downtime)
+- Generic `/v1/filings` multi-source filter destekliyor
+- SEC EDGAR 8-K fixture'da çalışıyor, gerçek API'ya `SEC_USER_AGENT` set ile bağlanabiliyor
+- TCMB EVDS 4 indicator fixture'da çalışıyor
+- TÜİK placeholder seed çalışıyor
+- Source-aware AI prompts doğru routing yapıyor
+- CI: ruff + mypy strict + pytest yeşil
+- Coverage %80+ korundu
 
 ---
 
 ## Bilinen Riskler
 
-1. **WebSocket connection management** Redis pub/sub backplane lazım, tier-based limit enforce edilmeli. Single-instance worker → multi-instance WebSocket server geçişi karmaşıklık yaratır.
-2. **PDF parsing pdfplumber sınırları** Karmaşık tablo layout'larında AI'a daha fazla yük binebilir. Maliyet kontrolü için PDF size limit.
-3. **Production backfill AI cost spike** BIST 30 son 1 yıl ~$5, ama ileride "tüm BIST son 5 yıl" gibi senaryolar maliyet patlatabilir. API endpoint trigger ile rate limit gerekli.
-4. **Scraper Celery Beat bağlantısı** Şu an manuel `docker-compose exec api python -m app.workers.scraper_worker` ile çalışıyor. Beat task'i olunca scheduler ile çakışma riski (KAP_SCRAPER_INTERVAL_SECONDS).
+1. **SEC company_tickers.json doğruluk garantisi yok** (SEC resmi notu). Mitigasyon: cache + haftalık refresh.
+2. **TCMB EVDS rate limit dokümante değil**. Mitigasyon: 1 req/sn semaphore + 429 backoff.
+3. **TÜİK API beta + stabil değil**. Mitigasyon: Sprint 3'te placeholder.
+4. **Migration 005 data corruption riski**. Mitigasyon: test'te eski Sprint 2 enum seed + migration sonrası v2 assert + round-trip.
+5. **SEC User-Agent ihlali → IP ban**. Mitigasyon: production validator + .env.example placeholder.
+6. **KAP scraper config gate atlanırsa lisans riski**. Mitigasyon: `KAP_SCRAPING_ENABLED=false` default, production'da runbook uyarı.
 
 ---
 
 ## Sprint Notları
 
-- 2026-06-01: Sprint 2 kapandı (PR #18 squash merge). Detay için bkz. [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
-- Sprint 4 plan: Stripe + signup + Mintlify public docs + landing + ProductHunt launch.
+- 2026-05-19: Sprint 2 kapandı (PR #18 squash merge, `8d48f4a`). Mini AI test başarılı (~$0.00138/bildirim, ~2.5s latency, 10/10 kategori doğruluğu).
+- 2026-05-19: KAP scraper testi başarısız. KAP web sitesi Next.js App Router'a geçmiş, JS rendering şart. DB bomboş — Sprint 0'dan beri hiç gerçek bildirim çekilmemiş.
+- 2026-05-19: MKK kullanım izni metni incelendi. KAP'ı API olarak satmak doğrudan ihlal (7/8 madde).
+- 2026-05-19: Sprint 3 plan değişikliği — multi-source pivot. KAP pasif, SEC EDGAR + TCMB + TÜİK aktif. Marka adı FinEventa.
+- 2026-05-19: Yiğit'in 7-point review uygulandı.
+
+---
+
+## Sprint 4 Önizleme
+
+Sprint 3 sonrası Sprint 4 scope:
+- **A. Webhook Subscription CRUD** (Sprint 3'ten taşındı)
+- **B. Webhook delivery worker** (Celery task, signed POST, retry + dead letter)
+- **C. Stripe billing + signup** (Sprint 1'den taşındı, PR #9)
+- **D. Telegram bot MVP** (free tier, SEC + TCMB feed, Buy Me A Coffee)
+- **E. Dashboard MVP** (Next.js, subscription management, usage)
+- **F. Eski AI method cleanup** (Sprint 2 DEPRECATED `summarize/sentiment/classify`)
+- **G. Mintlify public docs hazırlığı**
+
+Sprint 5+: TÜİK full automation, SEC 10-K + 10-Q, cursor pagination, bilanço PDF, multi-tenant scale-out.
 
 ---
 
 ## Geçmiş Sprint Özetleri
 
-### Sprint 2 — Hardening + Data Depth + Demo Polish (TAMAM, 2026-05-19 → 2026-06-01)
+### Sprint 2 — Hardening + Data Depth + Demo Polish (TAMAM, 2026-05-19)
 
-**Çıktılar:** Orphan recovery (Beat 5dk rescue), admin status endpoint (`/internal/status`), reprocess script, single-call AI enrichment (3→1 cost optimization), category taxonomy (11-value enum), API polish (source_url + 202 retry_after + disclaimer), BIST 30 backfill script (resumable), `/v1/kap/notifications/latest` endpoint, migration 003 (hardening columns) + 004 (category taxonomy), 274 test (+24), coverage %83.21 (gate %80'e yükseltildi).
-
-**Sprint 2 implementation Codex tarafından yapıldı**, Claude Code orchestrator + auditor olarak çalıştı. 3 P2 deviation tespit edilip Claude Code tarafından fix edildi (eski method'lar DEPRECATED, source_url computed_field, backfill resilient). Detaylı retrospective için bkz. [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
-
-**Sprint 3'e taşınanlar:** Eski AI method cleanup, production backfill run, demo QA, WebSocket, bilanço PDF, cursor pagination, `/v1/events`.
+PR #18 (`8d48f4a`). 9-item: orphan recovery, admin status endpoint, reprocess script, single-call AI (3→1), category taxonomy v1 (11-value), API polish, BIST 30 backfill script (KAP JS render nedeniyle veri gelmedi), /latest endpoint. 279 test, %83.10 coverage. Codex implementation + Claude Code audit pattern. Detay: [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
 
 ### Sprint 1 — Core API (TAMAM, 2026-05-12 → 2026-05-18)
 
-9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit (Redis Lua atomic), per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection (Haiku 4.5 default, Sonnet 4.6 hazır).
-
-12 PR squash merge edildi. Detay: [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
+9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit, per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection. 12 PR. Detay: [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
 
 ### Sprint 0 — Foundation (TAMAM, 2026-05-12 → 2026-05-14)
 
-PR #1 (`c373c1f`) + PR #2 (`4ae6eec`). Repo iskeleti, KAP scraper, AI enrichment POC, 3 model + migration 001, 69 ticker seed, Docker stack çalışır.
+PR #1 (`c373c1f`) + PR #2 (`4ae6eec`). Repo iskeleti, KAP scraper (live mode artık çalışmıyor — fixture mode OK), AI enrichment POC, 3 model + migration 001, 69 ticker seed, Docker stack.

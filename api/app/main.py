@@ -62,12 +62,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="BorsaData API",
+    title="FinEventa API",
     description=(
-        "BIST KAP notification feed with AI enrichment and financial analysis. "
-        "Bu API yatirm tavsiyesi vermez."
+        "Developer-first financial event API. Multi-source ingestion: KAP (BIST), "
+        "SEC EDGAR (US), TCMB EVDS (TR macro), TUIK (TR statistics). "
+        "Bilingual AI enrichment (TR/EN summary, sentiment, category). "
+        "Bu API yatirim tavsiyesi vermez."
     ),
-    version="0.3.0",
+    version="0.4.0",
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
     lifespan=lifespan,
