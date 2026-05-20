@@ -5,6 +5,7 @@ Test naming convention: test_<subject>_<expected_outcome>_when_<condition>
 
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -175,3 +176,59 @@ def test_source_persist_result_is_frozen() -> None:
     # Act / Assert
     with pytest.raises(FrozenInstanceError):
         result.fetched = 99  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# SourceAdapter.persist_batch -- per-row failure logging (PR-3.5 guard fix)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_persist_batch_logs_warning_on_per_row_failure(
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """When repo.upsert() raises, persist_batch must emit a 'filing_persist_failed'
+    warning with source, external_id, and error_type fields.
+
+    Checks both caplog (when structlog stdlib bridge is active) and captured
+    stdout (when structlog routes directly to stdout in isolated unit runs).
+    """
+    import logging
+
+    # Arrange -- a minimal concrete adapter
+    class _TestAdapter(SourceAdapter):
+        name = "kap"
+
+        async def fetch_latest(self, limit: int = 50) -> list[ParsedFiling]:
+            return []
+
+    adapter = _TestAdapter()
+    filing = _make_filing(source="kap", external_id="ERR-001")
+
+    mock_repo = MagicMock()
+    # get_by_source_external_id returns None (new row) then upsert raises
+    mock_repo.get_by_source_external_id = AsyncMock(return_value=None)
+    mock_repo.upsert = AsyncMock(side_effect=RuntimeError("test failure"))
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        result = await adapter.persist_batch([filing], mock_repo)
+
+    # Assert -- one row failed, counter incremented
+    assert result.failed == 1
+    assert result.inserted == 0
+
+    # Assert -- warning event emitted with required fields.
+    # Combine caplog records and stdout; structlog may route to either depending
+    # on whether configure_logging() has been called in this process.
+    captured_out = capsys.readouterr().out
+    caplog_text = " ".join(r.getMessage() for r in caplog.records)
+    combined = captured_out + caplog_text
+
+    assert "filing_persist_failed" in combined, (
+        f"Expected 'filing_persist_failed' in warning output.\n"
+        f"stdout: {captured_out!r}\ncaplog: {caplog_text!r}"
+    )
+    assert "ERR-001" in combined, "external_id must appear in the warning"
+    assert "RuntimeError" in combined, "error_type must appear in the warning"

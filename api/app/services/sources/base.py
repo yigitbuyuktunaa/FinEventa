@@ -13,8 +13,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar
 
+from app.utils.logging import get_logger
+
 if TYPE_CHECKING:
     from app.db.repositories.kap import KapNotificationRepository
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -112,8 +116,15 @@ class SourceAdapter(ABC):
                     inserted += 1
                 else:
                     updated += 1
-            except Exception:
+            except Exception as exc:
                 failed += 1
+                logger.warning(
+                    "filing_persist_failed",
+                    source=filing.source,
+                    external_id=filing.external_id,
+                    error_type=type(exc).__name__,
+                    error=str(exc)[:200],  # truncate long messages
+                )
 
         duration_ms = int((time.monotonic() - start) * 1000)
         return SourcePersistResult(

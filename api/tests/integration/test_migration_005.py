@@ -290,7 +290,9 @@ def test_migration_005_round_trip() -> None:
 
     def _run_cli(direction: str, target: str) -> None:
         """Run alembic upgrade/downgrade via subprocess."""
-        cmd = ["python3", "-m", "alembic", direction, target]
+        import sys
+
+        cmd = [sys.executable, "-m", "alembic", direction, target]
         result = subprocess.run(
             cmd,
             cwd=str(api_dir),
