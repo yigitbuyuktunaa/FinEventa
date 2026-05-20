@@ -1,8 +1,12 @@
 """Standalone KAP scraper polling worker.
 
-Runs as a long-lived process that polls KAP every INTERVAL_SECONDS seconds.
-Each iteration opens its own DB session, commits on success, and rolls back on
-failure -- so a single bad run does not poison the next one.
+Runs as a long-lived process that polls enabled source adapters every
+INTERVAL_SECONDS seconds. Each iteration opens its own DB session, commits on
+success, and rolls back on failure -- so a single bad run does not poison the
+next one.
+
+When no adapters are enabled (all flags off) the worker idles and logs
+scraper_worker_idle each iteration so the process stays alive.
 
 Usage:
     python -m app.workers.scraper_worker               # default 30s interval
@@ -10,12 +14,16 @@ Usage:
     python -m app.workers.scraper_worker --interval 5 --max-iterations 3  # test mode
 
 Environment:
-    DATABASE_URL      required async PostgreSQL DSN
-    DATABASE_URL_SYNC optional; only needed by Alembic, not this worker
-    REDIS_URL         required (used by other workers; imported via session.py)
-    APP_SECRET_KEY    required (via Settings validation)
-    KAP_FIXTURE_MODE  set to "1" to force fixture mode (reads from
-                      api/tests/fixtures/ instead of hitting KAP)
+    DATABASE_URL              required async PostgreSQL DSN
+    DATABASE_URL_SYNC         optional; only needed by Alembic, not this worker
+    REDIS_URL                 required (used by other workers; imported via session.py)
+    APP_SECRET_KEY            required (via Settings validation)
+    KAP_FIXTURE_MODE          set to "1" to force fixture mode (reads from
+                              api/tests/fixtures/ instead of hitting KAP)
+    KAP_SCRAPING_ENABLED      set to "true" to enable the KAP source adapter
+    SEC_EDGAR_ENABLED         reserved; adapter ships in Sprint 3 PR-6
+    TCMB_EVDS_ENABLED         reserved; adapter ships in Sprint 3 PR-7
+    TUIK_ENABLED              reserved; adapter ships in Sprint 3 PR-8
 """
 
 import argparse
@@ -26,9 +34,10 @@ from pathlib import Path
 
 import httpx
 
+from app.config import get_settings
 from app.db.repositories.kap import KapNotificationRepository
 from app.db.session import AsyncSessionFactory
-from app.services.kap_scraper import KapScraper
+from app.services.sources.registry import get_registry
 from app.utils.logging import configure_logging, get_logger
 
 # Default polling interval in seconds
@@ -49,7 +58,7 @@ async def run_polling_loop(
     interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
     max_iterations: int | None = None,
 ) -> None:
-    """Poll KAP in a loop, committing each successful run.
+    """Poll enabled source adapters in a loop, committing each successful run.
 
     Args:
         interval_seconds: Seconds to sleep between polling iterations.
@@ -69,32 +78,47 @@ async def run_polling_loop(
             logger.info("scraper_worker_iteration_start", iteration=iteration)
 
             async with AsyncSessionFactory() as session:
-                repo = KapNotificationRepository(session)
-                scraper = KapScraper(
+                registry = get_registry(
+                    settings=get_settings(),
                     http_client=client,
-                    notification_repo=repo,
+                    session=session,
                     fixture_dir=fixture_dir,
                 )
-                try:
-                    result = await scraper.run_once()
-                    await session.commit()
+
+                active_adapters = registry.enabled_adapters()
+
+                if not active_adapters:
                     logger.info(
-                        "scraper_run_completed",
+                        "scraper_worker_idle",
                         iteration=iteration,
-                        fetched=result.fetched,
-                        inserted=result.inserted,
-                        updated=result.updated,
-                        failed=result.failed,
-                        duration_ms=result.duration_ms,
+                        reason="no enabled source adapters",
                     )
-                except Exception as exc:
-                    await session.rollback()
-                    logger.error(
-                        "scraper_run_failed",
-                        iteration=iteration,
-                        error=str(exc),
-                        exc_info=True,
-                    )
+                else:
+                    for adapter in active_adapters:
+                        try:
+                            filings = await adapter.fetch_latest(limit=50)
+                            repo = KapNotificationRepository(session)
+                            result = await adapter.persist_batch(filings, repo)
+                            await session.commit()
+                            logger.info(
+                                "source_adapter_run_completed",
+                                iteration=iteration,
+                                source=result.source,
+                                fetched=result.fetched,
+                                inserted=result.inserted,
+                                updated=result.updated,
+                                failed=result.failed,
+                                duration_ms=result.duration_ms,
+                            )
+                        except Exception as exc:
+                            await session.rollback()
+                            logger.error(
+                                "source_adapter_run_failed",
+                                iteration=iteration,
+                                source=adapter.name,
+                                error=str(exc),
+                                exc_info=True,
+                            )
 
             if max_iterations is not None and iteration >= max_iterations:
                 break
@@ -111,7 +135,7 @@ async def run_polling_loop(
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="BorsaData KAP scraper polling worker",
+        description="FinEventa scraper polling worker",
     )
     parser.add_argument(
         "--interval",

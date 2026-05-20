@@ -39,6 +39,24 @@ class KapNotificationRepository:
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_by_source_external_id(
+        self,
+        source: str,
+        external_id: str,
+    ) -> KapNotification | None:
+        """Return a notification by the (source, external_id) dedup key, or None.
+
+        This is the multi-source equivalent of get_by_kap_id. All new adapters
+        (SEC EDGAR, TCMB EVDS, TUIK) use this method; KAP adapter uses it too
+        so persist_batch() has a single insert-vs-update detection path.
+        """
+        stmt = select(KapNotification).where(
+            KapNotification.source == source,
+            KapNotification.external_id == external_id,
+        )
+        result = await self._session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_recent(
         self,
         ticker: str | None,

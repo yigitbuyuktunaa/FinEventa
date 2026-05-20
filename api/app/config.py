@@ -195,6 +195,31 @@ class Settings(BaseSettings):
         description="Polling interval for the scraper worker (seconds).",
     )
 
+    # ------------------------------------------------------------------
+    # Source Adapters (Sprint 3)
+    # ------------------------------------------------------------------
+    KAP_SCRAPING_ENABLED: bool = Field(
+        default=False,
+        description=(
+            "Master enable flag for the KAP source adapter. Default False per "
+            "Sprint 3 risk note: MKK licensing required for commercial use. "
+            "KAP_FIXTURE_MODE=True auto-enables this (test/CI backward compat) "
+            "with a visible warning log."
+        ),
+    )
+    SEC_EDGAR_ENABLED: bool = Field(
+        default=False,
+        description="Reserved for Sprint 3 PR-6 (SEC EDGAR 8-K adapter).",
+    )
+    TCMB_EVDS_ENABLED: bool = Field(
+        default=False,
+        description="Reserved for Sprint 3 PR-7 (TCMB EVDS macro indicator adapter).",
+    )
+    TUIK_ENABLED: bool = Field(
+        default=False,
+        description="Reserved for Sprint 3 PR-8 (TUIK statistical bulletin placeholder).",
+    )
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
