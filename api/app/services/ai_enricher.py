@@ -213,7 +213,7 @@ class AIEnricher:
     async def enrich(
         self,
         content: str,
-        prompt_version: str = "v1",
+        prompt_version: str = "v2",
     ) -> AIEnrichmentResult:
         """Analyze a disclosure with one structured JSON AI call."""
         prompt = self._load_prompt(f"enrich_{prompt_version}.txt")

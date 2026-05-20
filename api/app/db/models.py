@@ -82,12 +82,6 @@ class Company(TimestampMixin, Base):
         server_default="{}",
     )
 
-    notifications: Mapped[list["KapNotification"]] = relationship(
-        "KapNotification",
-        back_populates="company",
-        lazy="noload",
-    )
-
     __table_args__ = (Index("idx_companies_sector", "sector"),)
 
 
@@ -110,11 +104,9 @@ class KapNotification(Base):
     # The DB-level UNIQUE constraint on kap_id was dropped in migration 005;
     # deduplication now uses the (source, external_id) composite index.
     kap_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    ticker: Mapped[str | None] = mapped_column(
-        String(10),
-        ForeignKey("companies.ticker", ondelete="SET NULL"),
-        nullable=True,
-    )
+    # FK to companies.ticker was dropped in migration 006: non-BIST tickers
+    # (e.g. "AAPL" from SEC EDGAR) would violate the constraint.
+    ticker: Mapped[str | None] = mapped_column(String(10), nullable=True)
     subject: Mapped[str | None] = mapped_column(String(500), nullable=True)
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_html: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -159,11 +151,6 @@ class KapNotification(Base):
     # for this migration; the DB constraint is managed exclusively by Alembic.
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
-    company: Mapped["Company | None"] = relationship(
-        "Company",
-        back_populates="notifications",
-        lazy="noload",
-    )
     enrichment: Mapped["KapEnrichment | None"] = relationship(
         "KapEnrichment",
         back_populates="notification",

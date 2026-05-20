@@ -406,7 +406,7 @@ async def test_enrich_returns_validated_structured_result() -> None:
     assert result.confidence_score == 0.91
     assert result.tokens_input == 200
     assert result.tokens_output == 120
-    assert result.prompt_version == "v1"
+    assert result.prompt_version == "v2"
 
 
 @pytest.mark.unit
@@ -641,3 +641,39 @@ async def test_summarize_cost_usd_reflects_actual_token_usage() -> None:
     assert result.cost_usd == expected_cost
     assert result.tokens_input == input_tokens
     assert result.tokens_output == output_tokens
+
+
+# ---------------------------------------------------------------------------
+# enrich -- prompt versioning (PR-3.5 guard fix)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_enrich_default_prompt_version_is_v2() -> None:
+    """enrich() default must be 'v2' so the v2 enum is used for new calls."""
+    import inspect
+
+    enricher = _make_enricher()
+    sig = inspect.signature(enricher.enrich)
+    default = sig.parameters["prompt_version"].default
+    assert default == "v2", f"Expected default 'v2', got {default!r}"
+
+
+@pytest.mark.unit
+def test_enrich_v2_prompt_lists_correct_categories() -> None:
+    """enrich_v2.txt must contain the v2 category set and must NOT contain
+    any v1-only category that was removed in the category taxonomy migration."""
+    prompt_path = _PROMPTS_DIR / "enrich_v2.txt"
+    assert prompt_path.exists(), f"enrich_v2.txt not found at {prompt_path}"
+
+    content = prompt_path.read_text()
+
+    # v2 categories that must be present
+    for expected in ("corporate_action", "merger_acquisition", "macro_data"):
+        assert expected in content, f"enrich_v2.txt must mention '{expected}' but it is absent"
+
+    # v1-only categories that must NOT appear as enum values
+    for removed in ("agm_egm", "share_buyback", "capital_increase", "management_change"):
+        assert removed not in content, (
+            f"enrich_v2.txt must not mention removed v1 category '{removed}'"
+        )
