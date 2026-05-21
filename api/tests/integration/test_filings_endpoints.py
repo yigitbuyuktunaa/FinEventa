@@ -104,12 +104,13 @@ async def test_list_filings_source_sec_edgar_filter_returns_only_sec(
 
 
 @pytest.mark.integration
-async def test_list_filings_invalid_source_returns_422(
+async def test_list_filings_invalid_source_returns_400(
     real_app_client: AsyncClient,
     seeded_api_key: tuple[str, ApiKey],
     multi_source_seed: dict[str, list[int]],
 ) -> None:
-    # Arrange -- "bloomberg" is not in the Literal union; Pydantic rejects it as 422.
+    # Arrange -- "bloomberg" is not in the Literal union; project's error
+    # handler maps FastAPI/Pydantic 422 to the domain 400 envelope.
     full_key, _ = seeded_api_key
 
     # Act
@@ -119,8 +120,8 @@ async def test_list_filings_invalid_source_returns_422(
         headers=_auth(full_key),
     )
 
-    # Assert -- FastAPI/Pydantic returns 422 for Literal validation failures
-    assert response.status_code == 422
+    # Assert -- project envelope translates Pydantic validation errors to 400.
+    assert response.status_code == 400
 
 
 @pytest.mark.integration
