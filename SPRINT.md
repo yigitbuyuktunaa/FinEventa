@@ -202,6 +202,8 @@ SEC adapter'dan ÖNCE açılır ki API yüzeyi hazır olsun.
 - `AIEnricher.enrich(content, source)` source bazlı prompt seçer
 - Tests: her source için doğru prompt seçildi mi
 
+**PR-3.5 audit notu (2026-05-20):** `AIEnrichmentResult.event_subtype` field hazır ama `ai_worker.py` create çağrısında geçmiyor. Yeni prompt'larda `event_subtype` JSON field'ı talep edilmeli ve worker tarafında `KapEnrichmentRepository.create(event_subtype=enrichment.event_subtype)` ile yazılmalı. PR-5 closeout'unda doğrula.
+
 ### PR-6 — SEC EDGAR 8-K adapter (7 gün)
 
 **Kritik (Yiğit critique #6):** SEC User-Agent kodda hardcode değil, env-driven.
@@ -256,6 +258,10 @@ SEC adapter'dan ÖNCE açılır ki API yüzeyi hazır olsun.
 - `docs/operations-runbook.md` UPDATE
 - `scripts/multi_source_smoke.py` — end-to-end smoke
 - `docs/sprint-3-closeout.md` (sprint sonunda)
+
+**PR-3.5 audit notları (2026-05-20):**
+- `.env.example` başlığı hâlâ "BorsaData API", CORS örnekleri `borsadata.io` domain'leri kullanıyor. FinEventa pivot temizliği için bu sweep'te güncellenmeli.
+- `app/services/sources/base.py` `persist_batch` log'unda `error=str(exc)[:200]` field var. Public leak değil ama DB exception mesajları SQL fragment taşıyabilir. Daha kontrollü sanitize (sadece `error_type` + `source` + `external_id`) düşünülmeli.
 
 ---
 
