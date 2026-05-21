@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.core.redis import close_redis_pool, create_redis_client
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.usage_tracking import UsageTrackingMiddleware
-from app.routers import admin, ai, companies, health, kap, usage
+from app.routers import admin, ai, companies, filings, health, kap, usage
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -91,5 +91,6 @@ app.include_router(health.router)
 app.include_router(admin.router)
 app.include_router(ai.router, prefix="/v1")
 app.include_router(companies.router, prefix="/v1")
+app.include_router(filings.router, prefix="/v1")
 app.include_router(kap.router, prefix="/v1")
 app.include_router(usage.router, prefix="/v1")

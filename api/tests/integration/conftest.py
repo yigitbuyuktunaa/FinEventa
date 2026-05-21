@@ -248,6 +248,10 @@ from app.db.models import Company, KapNotification  # noqa: E402
 from app.db.repositories.companies import CompanyRepository  # noqa: E402
 from app.db.repositories.kap import KapEnrichmentRepository, KapNotificationRepository  # noqa: E402
 
+# ---------------------------------------------------------------------------
+# Sprint 3 PR-4: multi-source seed
+# ---------------------------------------------------------------------------
+
 
 @pytest_asyncio.fixture
 async def seeded_companies(db_session: AsyncSession) -> list[Company]:
@@ -479,3 +483,94 @@ async def real_app_client(
     finally:
         _app.dependency_overrides.clear()
         del _app.state.usage_session_factory
+
+
+@pytest_asyncio.fixture
+async def multi_source_seed(
+    db_session: AsyncSession,
+) -> dict[str, list[int]]:
+    """Seed 3 KAP + 2 SEC notifications. Returns {source: [id, ...]}.
+
+    KAP rows use the standard kap_id field (external_id == kap_id via upsert).
+    SEC rows use explicit external_id and filing_type; kap_id is NULL.
+    The ticker FK was dropped in migration 006, so AAPL does not require a
+    companies row.
+
+    One KAP row (KAP-S1) is given an enrichment record with
+    category='financial_report' so category filter tests have a match.
+    """
+    base_time = datetime(2026, 5, 10, 10, 0, 0, tzinfo=UTC)
+    notif_repo = KapNotificationRepository(db_session)
+    enrich_repo = KapEnrichmentRepository(db_session)
+
+    # KAP rows
+    kap_rows: list[KapNotification] = []
+    for i, (kap_id, ticker, subject) in enumerate(
+        [
+            ("KAP-S1", "AKBNK", "Akbank Multi-Source Test Q1"),
+            ("KAP-S2", "GARAN", "Garanti Multi-Source Dividend"),
+            ("KAP-S3", "THYAO", "THY Multi-Source Fleet"),
+        ]
+    ):
+        row = await notif_repo.upsert(
+            kap_id=kap_id,
+            ticker=ticker,
+            subject=subject,
+            content=f"Content for {kap_id}",
+            raw_html=None,
+            pdf_urls=[],
+            published_at=base_time + timedelta(days=i),
+        )
+        kap_rows.append(row)
+
+    await db_session.flush()
+
+    # Enrich KAP-S1 with financial_report category so category-filter tests work.
+    await db_session.execute(
+        __import__("sqlalchemy", fromlist=["update"])
+        .update(KapNotification)
+        .where(KapNotification.id == kap_rows[0].id)
+        .values(enrichment_status="done")
+    )
+    await db_session.flush()
+    await db_session.refresh(kap_rows[0])
+    await enrich_repo.create(
+        notification_id=kap_rows[0].id,
+        summary_tr="Akbank Q1 ozeti (multi-source).",
+        summary_en="Akbank Q1 summary (multi-source).",
+        sentiment_score=0.6,
+        category="financial_report",
+        importance="high",
+        ai_model="claude-haiku-4-5",
+        ai_cost_usd=0.001,
+        prompt_version="v1",
+    )
+
+    # SEC EDGAR rows -- no kap_id, filing_type set.
+    sec_rows: list[KapNotification] = []
+    for i, (ext_id, ticker, filing_type, subject) in enumerate(
+        [
+            ("0000320193-26-000123", "AAPL", "8-K", "Apple 8-K Current Report"),
+            ("0000320193-26-000456", "MSFT", "10-Q", "Microsoft 10-Q Quarterly"),
+        ]
+    ):
+        row = await notif_repo.upsert(
+            source="sec_edgar",
+            external_id=ext_id,
+            kap_id=None,
+            ticker=ticker,
+            subject=subject,
+            content=f"SEC content for {ext_id}",
+            raw_html=None,
+            pdf_urls=[],
+            published_at=base_time + timedelta(days=3 + i),
+            filing_type=filing_type,
+        )
+        sec_rows.append(row)
+
+    await db_session.commit()
+
+    return {
+        "kap": [r.id for r in kap_rows],
+        "sec_edgar": [r.id for r in sec_rows],
+    }

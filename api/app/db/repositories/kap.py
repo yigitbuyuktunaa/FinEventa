@@ -82,6 +82,9 @@ class KapNotificationRepository:
         from_date: AwareDatetime | None,
         to_date: AwareDatetime | None,
         enrichment_status: str | None,
+        source: str | None = None,
+        filing_type: str | None = None,
+        category: str | None = None,
     ) -> int:
         """Return count for the given filters without a LIMIT/OFFSET.
 
@@ -93,6 +96,9 @@ class KapNotificationRepository:
             from_date=from_date,
             to_date=to_date,
             enrichment_status=enrichment_status,
+            source=source,
+            filing_type=filing_type,
+            category=category,
         )
 
     async def list_filtered(
@@ -104,6 +110,9 @@ class KapNotificationRepository:
         enrichment_status: str | None,
         limit: int,
         offset: int,
+        source: str | None = None,
+        filing_type: str | None = None,
+        category: str | None = None,
     ) -> tuple[list[KapNotification], int]:
         """Return (notifications, total) atomically using a single window-function query.
 
@@ -113,8 +122,20 @@ class KapNotificationRepository:
         When the requested page is past the end of the result set, a separate
         count query runs to return the correct total -- that case is rare so
         the extra round-trip is acceptable.
+
+        category filter uses INNER JOIN on kap_enrichments. Only notifications
+        that have an enrichment row matching the category are returned. This is
+        intentional: a category filter implies "enriched with that category".
         """
         stmt = select(KapNotification, func.count().over().label("total_count"))
+        if category is not None:
+            # INNER JOIN: only rows that have a matching enrichment record.
+            # contains_eager keeps the joined enrichment row populated on the
+            # returned KapNotification so callers that touch `.enrichment` after
+            # the session closes do not silently hit MissingGreenlet.
+            stmt = stmt.join(KapEnrichment, KapEnrichment.notification_id == KapNotification.id)
+            stmt = stmt.options(contains_eager(KapNotification.enrichment))
+            stmt = stmt.where(KapEnrichment.category == category)
         if ticker is not None:
             stmt = stmt.where(KapNotification.ticker == ticker)
         if from_date is not None:
@@ -123,6 +144,10 @@ class KapNotificationRepository:
             stmt = stmt.where(KapNotification.published_at < to_date)
         if enrichment_status is not None:
             stmt = stmt.where(KapNotification.enrichment_status == enrichment_status)
+        if source is not None:
+            stmt = stmt.where(KapNotification.source == source)
+        if filing_type is not None:
+            stmt = stmt.where(KapNotification.filing_type == filing_type)
         stmt = (
             stmt.order_by(
                 KapNotification.published_at.desc(),
@@ -132,13 +157,18 @@ class KapNotificationRepository:
             .offset(offset)
         )
         result = await self._session.execute(stmt)
-        rows = result.all()
+        # .unique() collapses duplicates produced by the INNER JOIN when
+        # category filter is active. No-op when no JOIN is applied.
+        rows = result.unique().all()
         if not rows:
             total = await self._count_only(
                 ticker=ticker,
                 from_date=from_date,
                 to_date=to_date,
                 enrichment_status=enrichment_status,
+                source=source,
+                filing_type=filing_type,
+                category=category,
             )
             return [], total
         notifications = [r[0] for r in rows]
@@ -152,13 +182,20 @@ class KapNotificationRepository:
         from_date: AwareDatetime | None,
         to_date: AwareDatetime | None,
         enrichment_status: str | None,
+        source: str | None = None,
+        filing_type: str | None = None,
+        category: str | None = None,
     ) -> int:
         """Return the total number of notifications matching the given filters.
 
-        Uses the same WHERE composition as list_filtered so the count is always
-        consistent with the page results.
+        Uses the same WHERE/JOIN composition as list_filtered so the count is
+        always consistent with the page results.
         """
         stmt = select(func.count()).select_from(KapNotification)
+        if category is not None:
+            # Mirror the INNER JOIN in list_filtered so count matches rows.
+            stmt = stmt.join(KapEnrichment, KapEnrichment.notification_id == KapNotification.id)
+            stmt = stmt.where(KapEnrichment.category == category)
         if ticker is not None:
             stmt = stmt.where(KapNotification.ticker == ticker)
         if from_date is not None:
@@ -167,6 +204,10 @@ class KapNotificationRepository:
             stmt = stmt.where(KapNotification.published_at < to_date)
         if enrichment_status is not None:
             stmt = stmt.where(KapNotification.enrichment_status == enrichment_status)
+        if source is not None:
+            stmt = stmt.where(KapNotification.source == source)
+        if filing_type is not None:
+            stmt = stmt.where(KapNotification.filing_type == filing_type)
         result = await self._session.execute(stmt)
         return int(result.scalar_one())
 
@@ -218,8 +259,14 @@ class KapNotificationRepository:
         ticker: str | None,
         category: str | None,
         include_pending: bool,
+        source: str | None = None,
+        filing_type: str | None = None,
     ) -> list[KapNotification]:
-        """Return latest notifications for dashboard-style widgets."""
+        """Return latest notifications for dashboard-style widgets.
+
+        source and filing_type are new in PR-4 (filings endpoint). All existing
+        callers that omit them get the original behaviour via default=None.
+        """
         stmt = select(KapNotification).options(selectinload(KapNotification.enrichment))
         if category is not None or not include_pending:
             stmt = (
@@ -234,6 +281,10 @@ class KapNotificationRepository:
             stmt = stmt.where(KapNotification.ticker == ticker)
         if not include_pending:
             stmt = stmt.where(KapNotification.enrichment_status == "done")
+        if source is not None:
+            stmt = stmt.where(KapNotification.source == source)
+        if filing_type is not None:
+            stmt = stmt.where(KapNotification.filing_type == filing_type)
         stmt = stmt.order_by(KapNotification.published_at.desc(), KapNotification.id.desc()).limit(
             limit
         )
