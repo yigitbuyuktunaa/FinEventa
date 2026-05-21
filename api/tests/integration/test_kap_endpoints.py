@@ -402,3 +402,51 @@ async def test_get_notification_returns_404_when_id_does_not_exist(
     assert response.status_code == 404
     error = response.json()["error"]
     assert error["code"] == "not_found"
+
+
+# ---------------------------------------------------------------------------
+# Regression: KAP namespace must not surface non-KAP rows (PR-4 backward compat)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_kap_list_excludes_sec_rows(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    multi_source_seed: dict[str, list[int]],
+) -> None:
+    # Arrange -- multi_source_seed inserts 3 KAP + 2 SEC rows; KAP list must only show 3.
+    full_key, _ = seeded_api_key
+
+    # Act
+    response = await real_app_client.get(
+        "/v1/kap/notifications",
+        headers={"Authorization": f"Bearer {full_key}"},
+    )
+
+    # Assert
+    assert response.status_code == 200
+    body = response.json()
+    assert body["pagination"]["total"] == 3
+    assert all(item["source"] == "kap" for item in body["data"])
+
+
+@pytest.mark.integration
+async def test_kap_get_by_id_returns_404_for_sec_notification(
+    real_app_client: AsyncClient,
+    seeded_api_key: tuple[str, ApiKey],
+    multi_source_seed: dict[str, list[int]],
+) -> None:
+    # Arrange -- use the first SEC notification's internal id
+    full_key, _ = seeded_api_key
+    sec_id = multi_source_seed["sec_edgar"][0]
+
+    # Act
+    response = await real_app_client.get(
+        f"/v1/kap/notifications/{sec_id}",
+        headers={"Authorization": f"Bearer {full_key}"},
+    )
+
+    # Assert -- SEC row must not be accessible via /v1/kap namespace
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"

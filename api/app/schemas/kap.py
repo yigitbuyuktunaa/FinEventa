@@ -19,6 +19,10 @@ class KapNotificationResponseSchema(BaseModel):
     # Multi-source fields added in migration 005.
     source: str
     filing_type: str | None
+    # external_id is the source-agnostic dedup key (kap_id for KAP rows,
+    # SEC accession number for sec_edgar, indicator code for tcmb_evds, ...).
+    # Always present after migration 005 backfill.
+    external_id: str
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -65,6 +69,7 @@ class KapNotificationDetailResponseSchema(BaseModel):
     # Multi-source fields added in migration 005.
     source: str
     filing_type: str | None
+    external_id: str
     enrichment: KapEnrichmentResponseSchema | None = None
 
     @computed_field  # type: ignore[prop-decorator]
@@ -74,3 +79,21 @@ class KapNotificationDetailResponseSchema(BaseModel):
         if self.kap_id:
             return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
         return ""
+
+
+class FilingResponseSchema(KapNotificationResponseSchema):
+    """Public alias for KapNotificationResponseSchema in /v1/filings endpoints.
+
+    Subclassing (rather than aliasing) causes OpenAPI to emit a distinct
+    FilingResponseSchema component, which is correct for the brand pivot
+    to FinEventa: consumers of /v1/filings see a stable, source-agnostic
+    schema name regardless of the underlying KAP implementation detail.
+    """
+
+
+class FilingDetailResponseSchema(KapNotificationDetailResponseSchema):
+    """Public alias for KapNotificationDetailResponseSchema in /v1/filings endpoints.
+
+    Same rationale as FilingResponseSchema: separate OpenAPI component,
+    stable contract for the multi-source filings namespace.
+    """
