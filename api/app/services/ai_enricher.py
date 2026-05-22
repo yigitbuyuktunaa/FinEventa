@@ -45,6 +45,19 @@ logger = get_logger(__name__)
 # settings without touching this file.
 OPENAI_FAILOVER_MODEL: str = "gpt-4o-mini"
 
+# Source-to-prompt routing introduced in PR-5.
+# Maps the source field (from kap_notifications.source) to a prompt file stem.
+# The final filename is "{prompt_id}.txt" loaded from the prompts directory.
+_SOURCE_PROMPT_MAP: dict[str, str] = {
+    "kap": "enrich_kap_v1",
+    "sec_edgar": "enrich_sec_edgar_v1",
+    "tcmb_evds": "enrich_tcmb_v1",
+    "tuik": "enrich_tuik_v1",
+}
+
+# Fallback for unknown or absent source values.
+_DEFAULT_GENERIC_PROMPT_ID: str = "enrich_generic_v1"
+
 # Per-call timeout in seconds (CLAUDE.md 4.2)
 AI_TIMEOUT_SECONDS: float = 10.0
 
@@ -213,10 +226,37 @@ class AIEnricher:
     async def enrich(
         self,
         content: str,
-        prompt_version: str = "v2",
+        source: str | None = None,
+        prompt_version: str | None = None,
     ) -> AIEnrichmentResult:
-        """Analyze a disclosure with one structured JSON AI call."""
-        prompt = self._load_prompt(f"enrich_{prompt_version}.txt")
+        """Analyze a disclosure with one structured JSON AI call.
+
+        Routing precedence:
+          1. Explicit prompt_version override -> "enrich_{prompt_version}.txt"
+             (backward compat for callers that pass prompt_version="v2" etc.)
+          2. Known source -> _SOURCE_PROMPT_MAP[source]
+          3. Unknown source or None -> _DEFAULT_GENERIC_PROMPT_ID (with warning log)
+
+        The prompt_version field in AIEnrichmentResult reflects the resolved
+        prompt stem without the "enrich_" prefix.  Starting with PR-5 this
+        will be values like "kap_v1", "sec_edgar_v1", "generic_v1" rather than
+        the legacy "v1" or "v2".  Old DB rows that carry "v1" or "v2" are not
+        affected -- the column is VARCHAR with no constraint.
+        """
+        if prompt_version is not None:
+            prompt_id = f"enrich_{prompt_version}"
+        elif source in _SOURCE_PROMPT_MAP:
+            prompt_id = _SOURCE_PROMPT_MAP[source]
+        else:
+            prompt_id = _DEFAULT_GENERIC_PROMPT_ID
+            if source is not None:
+                logger.warning(
+                    "ai_enrich_unknown_source_fallback",
+                    source=source,
+                    fallback=prompt_id,
+                )
+
+        prompt = self._load_prompt(f"{prompt_id}.txt")
         user_message = prompt.replace("{content}", content)
         started_ms = int(time.monotonic() * 1000)
 
@@ -232,15 +272,20 @@ class AIEnricher:
         tokens_out = raw.get("tokens_output", 0)
         cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
 
+        # Strip the "enrich_" prefix so DB stores "kap_v1", "sec_edgar_v1", etc.
+        resolved_prompt_version = prompt_id.replace("enrich_", "", 1)
+
         logger.info(
             "ai_enrich_completed",
             model=model_used,
-            prompt_version=prompt_version,
+            prompt_version=resolved_prompt_version,
+            source=source,
             tokens_input=tokens_in,
             tokens_output=tokens_out,
             latency_ms=latency_ms,
             cost_usd=cost,
             category=parsed.category,
+            event_subtype=parsed.event_subtype,
             importance=parsed.importance,
             confidence_score=parsed.confidence,
         )
@@ -250,6 +295,7 @@ class AIEnricher:
             summary_en=parsed.summary_en,
             sentiment_score=round(parsed.sentiment_score, 2),
             category=parsed.category,
+            event_subtype=parsed.event_subtype,
             importance=parsed.importance,
             confidence_score=round(parsed.confidence, 3),
             tokens_input=tokens_in,
@@ -257,7 +303,7 @@ class AIEnricher:
             latency_ms=latency_ms,
             cost_usd=cost,
             model=model_used,
-            prompt_version=prompt_version,
+            prompt_version=resolved_prompt_version,
         )
 
     async def sentiment(

@@ -7,12 +7,13 @@ function, so no Redis broker or real AI provider is used.
 """
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import KapNotification
+from app.db.models import KapEnrichment, KapNotification
 from app.workers.ai_worker import (
     _enqueue_pending_enrichments_for_session,
     _enrich_async,
@@ -37,7 +38,7 @@ class _FakeRetryTask:
 
 
 class _FailingEnricher:
-    async def enrich(self, _text: str) -> object:
+    async def enrich(self, _text: str, source: str | None = None, **kwargs: object) -> object:
         raise RuntimeError("ai provider down")
 
     async def summarize(self, _text: str) -> object:
@@ -278,3 +279,111 @@ async def test_enrich_async_marks_failed_when_final_retry_fails(
     assert result == {"status": "failed", "reason": "RuntimeError"}
     assert task.retry_exc is None  # No retry attempt -- terminal failure path
     assert await _status_by_notification_id(db_session, notification_id) == "failed"
+
+
+# ---------------------------------------------------------------------------
+# PR-5: Source-aware AI prompt routing + event_subtype persistence
+# ---------------------------------------------------------------------------
+
+
+def _build_mock_enricher_for_source(
+    expected_source: str,
+    event_subtype: str | None = None,
+) -> MagicMock:
+    """Return a mock enricher that captures the source argument and returns a
+    pre-built AIEnrichmentResult with optional event_subtype.
+
+    The captured source is stored on .last_called_source so the test can assert
+    that the worker forwarded the notification.source value correctly.
+    """
+    from app.services.ai_enricher import AIEnrichmentResult
+
+    _valid_result = AIEnrichmentResult(
+        summary_tr="Test ozeti on birden fazla karakter.",
+        summary_en="Test summary with more than ten characters.",
+        sentiment_score=0.5,
+        category="announcement",
+        event_subtype=event_subtype,
+        importance="medium",
+        confidence_score=0.9,
+        tokens_input=100,
+        tokens_output=50,
+        latency_ms=200,
+        cost_usd=0.0005,
+        model="claude-haiku-4-5-20251001",
+        prompt_version="kap_v1",
+    )
+
+    class _CapturingEnricher:
+        last_called_source: str | None = None
+
+        async def enrich(  # type: ignore[return]
+            self, text: str, source: str | None = None, **kwargs: object
+        ) -> object:
+            _CapturingEnricher.last_called_source = source
+            return _valid_result
+
+    return _CapturingEnricher()
+
+
+@pytest.mark.integration
+async def test_worker_passes_source_to_enricher_for_kap_notification(
+    db_session: AsyncSession,
+    seeded_notifications: list[KapNotification],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Worker must pass notification.source to enricher.enrich() so source-aware
+    prompt routing selects the correct prompt file.
+    """
+    # Arrange
+    notification_id = next(row.id for row in seeded_notifications if row.kap_id == "KAP-002")
+    session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    monkeypatch.setattr("app.workers.ai_worker.AsyncSessionFactory", session_factory)
+
+    mock_enricher = _build_mock_enricher_for_source("kap")
+
+    monkeypatch.setattr(
+        "app.workers.ai_worker.build_enricher_from_settings",
+        lambda: mock_enricher,
+    )
+    task = _FakeRetryTask(retries=0)
+
+    # Act
+    result = await _enrich_async(task, notification_id)
+
+    # Assert
+    assert result["status"] == "done"
+    # The worker must have forwarded source="kap" (all seeded notifications default to "kap")
+    assert mock_enricher.last_called_source == "kap"
+
+
+@pytest.mark.integration
+async def test_worker_persists_event_subtype_from_enrichment(
+    db_session: AsyncSession,
+    seeded_notifications: list[KapNotification],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """event_subtype returned by the enricher must be written to kap_enrichments."""
+    # Arrange
+    notification_id = next(row.id for row in seeded_notifications if row.kap_id == "KAP-002")
+    session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    monkeypatch.setattr("app.workers.ai_worker.AsyncSessionFactory", session_factory)
+
+    mock_enricher = _build_mock_enricher_for_source("kap", event_subtype="share_buyback")
+    monkeypatch.setattr(
+        "app.workers.ai_worker.build_enricher_from_settings",
+        lambda: mock_enricher,
+    )
+    task = _FakeRetryTask(retries=0)
+
+    # Act
+    result = await _enrich_async(task, notification_id)
+    assert result["status"] == "done"
+
+    # Assert -- query DB to verify event_subtype was persisted
+    db_session.expire_all()
+    enrichment_result = await db_session.execute(
+        select(KapEnrichment).where(KapEnrichment.notification_id == notification_id)
+    )
+    enrichment = enrichment_result.scalar_one()
+    assert enrichment.event_subtype == "share_buyback"

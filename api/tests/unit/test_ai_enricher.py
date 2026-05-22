@@ -9,11 +9,12 @@ Test naming convention: test_<subject>_<expected_outcome>_when_<condition>
 
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.exceptions import AIParseError, AIUpstreamError, MissingAPIKeyError
+from app.schemas.ai import KAP_CATEGORY_VALUES
 from app.services.ai_enricher import AIEnricher, AIEnrichmentResult, AISummaryResult
 from app.utils.costs import (
     HAIKU_INPUT_COST_PER_MTOK,
@@ -406,7 +407,7 @@ async def test_enrich_returns_validated_structured_result() -> None:
     assert result.confidence_score == 0.91
     assert result.tokens_input == 200
     assert result.tokens_output == 120
-    assert result.prompt_version == "v2"
+    assert result.prompt_version == "generic_v1"
 
 
 @pytest.mark.unit
@@ -649,14 +650,18 @@ async def test_summarize_cost_usd_reflects_actual_token_usage() -> None:
 
 
 @pytest.mark.unit
-def test_enrich_default_prompt_version_is_v2() -> None:
-    """enrich() default must be 'v2' so the v2 enum is used for new calls."""
+def test_enrich_prompt_version_defaults_to_none_for_source_routing() -> None:
+    """enrich() prompt_version defaults to None so source-based routing takes over.
+
+    PR-5: The old 'v2' default is replaced by source-aware routing.
+    Callers that need the legacy prompt can still pass prompt_version='v2' explicitly.
+    """
     import inspect
 
     enricher = _make_enricher()
     sig = inspect.signature(enricher.enrich)
     default = sig.parameters["prompt_version"].default
-    assert default == "v2", f"Expected default 'v2', got {default!r}"
+    assert default is None, f"Expected default None for source routing, got {default!r}"
 
 
 @pytest.mark.unit
@@ -677,3 +682,241 @@ def test_enrich_v2_prompt_lists_correct_categories() -> None:
         assert removed not in content, (
             f"enrich_v2.txt must not mention removed v1 category '{removed}'"
         )
+
+
+# ---------------------------------------------------------------------------
+# PR-5: Source-aware prompt routing
+# ---------------------------------------------------------------------------
+
+_VALID_ENRICH_JSON = {
+    "summary_tr": "Sirket onemli bir gelisme acikladi.",
+    "summary_en": "The company announced an important development.",
+    "sentiment_score": 0.3,
+    "category": "announcement",
+    "event_subtype": None,
+    "importance": "medium",
+    "confidence": 0.85,
+}
+
+
+def _build_enrich_mock(overrides: dict | None = None) -> MagicMock:
+    """Return an Anthropic mock that yields a valid enrichment JSON response."""
+    import anthropic as _anthropic
+
+    payload = {**_VALID_ENRICH_JSON, **(overrides or {})}
+    text_block = MagicMock(spec=_anthropic.types.TextBlock)
+    text_block.text = json.dumps(payload)
+    response = MagicMock()
+    response.content = [text_block]
+    response.usage = MagicMock(input_tokens=100, output_tokens=50)
+    client = MagicMock()
+    client.messages.create = AsyncMock(return_value=response)
+    return client
+
+
+class TestSourceAwarePromptRouting:
+    """PR-5: enrich() selects the correct prompt file based on source."""
+
+    @pytest.mark.unit
+    async def test_enrich_uses_kap_prompt_when_source_kap(self) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("Disclosure content.", source="kap")
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_kap_v1.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_uses_sec_prompt_when_source_sec_edgar(self) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("SEC 8-K content.", source="sec_edgar")
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_sec_edgar_v1.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_uses_tcmb_prompt_when_source_tcmb_evds(self) -> None:
+        # Arrange
+        client = _build_enrich_mock({"category": "macro_data"})
+        enricher = _make_enricher(client)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("TCMB faiz karari.", source="tcmb_evds")
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_tcmb_v1.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_uses_tuik_prompt_when_source_tuik(self) -> None:
+        # Arrange
+        client = _build_enrich_mock({"category": "macro_data"})
+        enricher = _make_enricher(client)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("TUIK istihdam raporu.", source="tuik")
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_tuik_v1.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_falls_back_to_generic_when_source_none(self) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("Generic content.", source=None)
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_generic_v1.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_falls_back_to_generic_with_warning_when_source_unknown(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+        # Spy on logger.warning directly. structlog stdout capture is fragile
+        # across test ordering (integration tests can reconfigure renderers).
+        warning_spy = MagicMock()
+        monkeypatch.setattr("app.services.ai_enricher.logger.warning", warning_spy)
+
+        # Act
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("Bloomberg content.", source="bloomberg")
+
+        # Assert -- generic prompt selected
+        mock_load.assert_called_once_with("enrich_generic_v1.txt")
+        # Warning emitted with event name and source field.
+        warning_spy.assert_called_once()
+        call_args = warning_spy.call_args
+        assert call_args.args[0] == "ai_enrich_unknown_source_fallback"
+        assert call_args.kwargs.get("source") == "bloomberg"
+
+    @pytest.mark.unit
+    async def test_enrich_prompt_version_override_takes_precedence_over_source(self) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+
+        # Act -- source="kap" but prompt_version="v2" must win
+        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
+            await enricher.enrich("Content.", source="kap", prompt_version="v2")
+
+        # Assert
+        mock_load.assert_called_once_with("enrich_v2.txt")
+
+    @pytest.mark.unit
+    async def test_enrich_result_includes_event_subtype_when_present(self) -> None:
+        # Arrange
+        client = _build_enrich_mock(
+            {
+                "category": "corporate_action",
+                "event_subtype": "share_buyback",
+            }
+        )
+        enricher = _make_enricher(client)
+
+        # Act
+        result = await enricher.enrich("Share buyback announcement.", source="kap")
+
+        # Assert
+        assert result.event_subtype == "share_buyback"
+
+    @pytest.mark.unit
+    async def test_enrich_result_accepts_null_event_subtype(self) -> None:
+        # Arrange
+        client = _build_enrich_mock({"event_subtype": None})
+        enricher = _make_enricher(client)
+
+        # Act
+        result = await enricher.enrich("Generic announcement.", source="kap")
+
+        # Assert
+        assert result.event_subtype is None
+
+    @pytest.mark.unit
+    async def test_enrich_rejects_invalid_event_subtype(self) -> None:
+        # Arrange -- AI returns a value not in the Literal set
+        client = _build_enrich_mock({"event_subtype": "invalid_custom_subtype"})
+        enricher = _make_enricher(client)
+
+        # Act / Assert -- Pydantic Literal enforcement raises AIParseError
+        with pytest.raises(AIParseError, match="schema validation"):
+            await enricher.enrich("Content.", source="kap")
+
+    @pytest.mark.unit
+    async def test_enrich_prompt_version_field_uses_new_naming_convention(self) -> None:
+        # Arrange
+        client = _build_enrich_mock()
+        enricher = _make_enricher(client)
+
+        # Act
+        result = await enricher.enrich("Content.", source="kap")
+
+        # Assert -- DB stores "kap_v1" not "enrich_kap_v1"
+        assert result.prompt_version == "kap_v1"
+
+
+class TestPromptFilesExistAndShapeCorrect:
+    """PR-5: each new prompt file must exist and contain required markers."""
+
+    @pytest.mark.unit
+    def test_kap_prompt_file_exists_and_contains_v2_category_enum(self) -> None:
+        path = _PROMPTS_DIR / "enrich_kap_v1.txt"
+        assert path.exists(), f"enrich_kap_v1.txt not found at {path}"
+        text = path.read_text()
+        for category in KAP_CATEGORY_VALUES:
+            assert category in text, f"enrich_kap_v1.txt must mention category '{category}'"
+        assert "event_subtype" in text, "enrich_kap_v1.txt must reference event_subtype"
+        assert "{content}" in text, "enrich_kap_v1.txt must contain {content} placeholder"
+
+    @pytest.mark.unit
+    def test_sec_edgar_prompt_file_exists_and_references_8k(self) -> None:
+        path = _PROMPTS_DIR / "enrich_sec_edgar_v1.txt"
+        assert path.exists(), f"enrich_sec_edgar_v1.txt not found at {path}"
+        text = path.read_text()
+        assert "8-K" in text or "8K" in text, "SEC prompt must reference 8-K item structure"
+        assert "event_subtype" in text, "enrich_sec_edgar_v1.txt must reference event_subtype"
+        assert "{content}" in text, "enrich_sec_edgar_v1.txt must contain {content} placeholder"
+
+    @pytest.mark.unit
+    def test_tcmb_prompt_file_locks_category_to_macro_data(self) -> None:
+        path = _PROMPTS_DIR / "enrich_tcmb_v1.txt"
+        assert path.exists(), f"enrich_tcmb_v1.txt not found at {path}"
+        text = path.read_text()
+        assert "macro_data" in text, "TCMB prompt must enforce macro_data category"
+        assert "event_subtype" in text, "enrich_tcmb_v1.txt must reference event_subtype"
+        assert "{content}" in text, "enrich_tcmb_v1.txt must contain {content} placeholder"
+
+    @pytest.mark.unit
+    def test_tuik_prompt_file_locks_category_to_macro_data(self) -> None:
+        path = _PROMPTS_DIR / "enrich_tuik_v1.txt"
+        assert path.exists(), f"enrich_tuik_v1.txt not found at {path}"
+        text = path.read_text()
+        assert "macro_data" in text, "TUIK prompt must enforce macro_data category"
+        assert "event_subtype" in text, "enrich_tuik_v1.txt must reference event_subtype"
+        assert "{content}" in text, "enrich_tuik_v1.txt must contain {content} placeholder"
+
+    @pytest.mark.unit
+    def test_generic_prompt_file_exists_and_has_required_structure(self) -> None:
+        path = _PROMPTS_DIR / "enrich_generic_v1.txt"
+        assert path.exists(), f"enrich_generic_v1.txt not found at {path}"
+        text = path.read_text()
+        assert "event_subtype" in text, "enrich_generic_v1.txt must reference event_subtype"
+        assert "{content}" in text, "enrich_generic_v1.txt must contain {content} placeholder"
+        for category in KAP_CATEGORY_VALUES:
+            assert category in text, f"enrich_generic_v1.txt must mention category '{category}'"
