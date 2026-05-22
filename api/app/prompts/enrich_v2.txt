@@ -1,3 +1,4 @@
+# Superseded by enrich_generic_v1.txt in PR-5. Kept for prompt versioning history.
 Sen bir BIST KAP analiz asistanisin. Asagidaki <disclosure> XML etiketleri arasindaki KAP bildirimini analiz et.
 
 Kurallar:

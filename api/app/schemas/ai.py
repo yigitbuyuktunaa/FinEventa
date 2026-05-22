@@ -33,6 +33,54 @@ KAP_CATEGORY_VALUES: tuple[str, ...] = (
     "other",
 )
 
+# Fine-grain event classification introduced in PR-5.
+# Each value is source-scoped in the prompts but the DB column and Pydantic
+# model hold a single flat Literal so cross-source queries work without joins.
+# AI responses with values outside this set cause a Pydantic ValidationError,
+# which is caught by _parse_enrichment_output and re-raised as AIParseError so
+# the worker can retry rather than silently persist bad data.
+EventSubtype = Literal[
+    "agm_egm",
+    "share_buyback",
+    "capital_increase",
+    "management_change",
+    "related_party_transaction",
+    "executive_departure",
+    "bankruptcy",
+    "litigation",
+    "regulation_fd",
+    "spk_penalty",
+    "merger_announcement",
+    "tender_offer",
+    "inflation_release",
+    "policy_rate_decision",
+    "fx_reserves",
+    "usd_try_rate",
+    "employment_report",
+    "production_index",
+]
+
+EVENT_SUBTYPE_VALUES: tuple[str, ...] = (
+    "agm_egm",
+    "share_buyback",
+    "capital_increase",
+    "management_change",
+    "related_party_transaction",
+    "executive_departure",
+    "bankruptcy",
+    "litigation",
+    "regulation_fd",
+    "spk_penalty",
+    "merger_announcement",
+    "tender_offer",
+    "inflation_release",
+    "policy_rate_decision",
+    "fx_reserves",
+    "usd_try_rate",
+    "employment_report",
+    "production_index",
+)
+
 
 class EnrichmentPendingResponseSchema(BaseModel):
     """Public pending view for an unprocessed KAP notification."""
@@ -54,6 +102,7 @@ class AIEnrichmentOutput(BaseModel):
     summary_en: str = Field(..., min_length=10, max_length=2000)
     sentiment_score: float = Field(..., ge=-1.0, le=1.0)
     category: KapCategory
+    event_subtype: EventSubtype | None = None
     importance: Literal["low", "medium", "high"]
     confidence: float = Field(..., ge=0.0, le=1.0)
 

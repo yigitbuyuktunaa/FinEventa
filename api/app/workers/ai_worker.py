@@ -270,7 +270,7 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
         enricher = build_enricher_from_settings()
 
         try:
-            enrichment = await enricher.enrich(input_text)
+            enrichment = await enricher.enrich(input_text, source=notification.source)
 
         except MissingAPIKeyError:
             logger.warning(
@@ -332,6 +332,7 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
             summary_en=enrichment.summary_en,
             sentiment_score=enrichment.sentiment_score,
             category=enrichment.category,
+            event_subtype=enrichment.event_subtype,
             importance=enrichment.importance,
             ai_model=enrichment.model,
             ai_cost_usd=enrichment.cost_usd,
