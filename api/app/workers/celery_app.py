@@ -8,6 +8,7 @@ Usage (starting a worker):
 """
 
 from celery import Celery
+from celery.schedules import crontab
 
 from app.config import get_settings
 
@@ -17,7 +18,7 @@ celery_app = Celery(
     "borsadata",
     broker=_settings.REDIS_URL,
     backend=_settings.REDIS_URL,
-    include=["app.workers.ai_worker"],
+    include=["app.workers.ai_worker", "app.workers.sec_edgar_worker"],
 )
 
 celery_app.conf.update(
@@ -36,6 +37,10 @@ celery_app.conf.update(
             "task": "rescue_orphan_processing",
             "schedule": 300.0,
             "kwargs": {"timeout_minutes": 10, "limit": 200},
+        },
+        "refresh-sec-companies-weekly": {
+            "task": "app.workers.sec_edgar_worker.refresh_sec_companies",
+            "schedule": crontab(day_of_week="sunday", hour=4, minute=0),
         },
     },
     # Acknowledge the task only after it finishes (not on receipt).

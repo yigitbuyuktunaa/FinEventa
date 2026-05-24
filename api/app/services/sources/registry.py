@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.db.repositories.kap import KapNotificationRepository
+from app.db.repositories.sec_companies import SecCompanyRepository
 from app.services.sources.base import SourceAdapter
 from app.services.sources.kap import KapAdapter
+from app.services.sources.sec_edgar import SecEdgarAdapter
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -61,15 +63,26 @@ def get_registry(
         repo = KapNotificationRepository(session)
         adapters.append(KapAdapter(http_client, repo, fixture_dir=fixture_dir))
 
-    # Reserved adapters: flag set but adapter not yet implemented.
-    # Silent ignore is replaced by visible warning log so misconfigured deployments
-    # are caught during startup, not at query time.
     if settings.SEC_EDGAR_ENABLED:
-        logger.warning(
-            "source_adapter_enabled_but_not_implemented",
-            source="sec_edgar",
-            note="SEC EDGAR adapter ships in Sprint 3 PR-6.",
-        )
+        if not settings.SEC_USER_AGENT:
+            logger.error(
+                "sec_edgar_user_agent_missing",
+                note=(
+                    "SEC_EDGAR_ENABLED=true but SEC_USER_AGENT is empty. "
+                    "Adapter skipped. Set SEC_USER_AGENT='AppName contact@email.com'."
+                ),
+            )
+        else:
+            sec_company_repo = SecCompanyRepository(session)
+            sec_fixture_dir = (fixture_dir / "sec_edgar") if fixture_dir else None
+            adapters.append(
+                SecEdgarAdapter(
+                    http_client=http_client,
+                    company_repo=sec_company_repo,
+                    user_agent=settings.SEC_USER_AGENT,
+                    fixture_dir=sec_fixture_dir,
+                )
+            )
     if settings.TCMB_EVDS_ENABLED:
         logger.warning(
             "source_adapter_enabled_but_not_implemented",

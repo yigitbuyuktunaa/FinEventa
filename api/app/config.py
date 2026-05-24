@@ -219,6 +219,25 @@ class Settings(BaseSettings):
         default=False,
         description="Reserved for Sprint 3 PR-8 (TUIK statistical bulletin placeholder).",
     )
+    SEC_USER_AGENT: str | None = Field(
+        default=None,
+        description=(
+            "Required by SEC EDGAR. Format: 'AppName contact@email.com'. "
+            "Without a valid User-Agent, SEC will rate-limit or ban requests. "
+            "Production validator enforces non-empty when SEC_EDGAR_ENABLED=true "
+            "and APP_ENV=production."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _validate_sec_user_agent_in_production(self) -> "Settings":
+        if self.APP_ENV == "production" and self.SEC_EDGAR_ENABLED and not self.SEC_USER_AGENT:
+            raise ValueError(
+                "SEC_USER_AGENT is required when SEC_EDGAR_ENABLED=true in production. "
+                "Format: 'AppName contact@email.com'. "
+                "Set this in Railway's secret manager as SEC_USER_AGENT."
+            )
+        return self
 
 
 @lru_cache(maxsize=1)

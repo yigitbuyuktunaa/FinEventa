@@ -173,12 +173,13 @@ async def test_worker_runs_kap_adapter_when_fixture_mode(
 
 
 # ---------------------------------------------------------------------------
-# Unimplemented SEC EDGAR flag emits warning
+# SEC EDGAR enabled without User-Agent emits error and skips adapter
+# (PR-6: adapter is implemented; failure mode is missing User-Agent now)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.integration
-async def test_worker_logs_warning_for_unimplemented_sec_edgar(
+async def test_worker_logs_error_when_sec_edgar_enabled_without_user_agent(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -189,25 +190,25 @@ async def test_worker_logs_warning_for_unimplemented_sec_edgar(
 
     settings = _make_settings(
         SEC_EDGAR_ENABLED=True,
+        SEC_USER_AGENT=None,
         KAP_SCRAPING_ENABLED=False,
         KAP_FIXTURE_MODE=False,
     )
     monkeypatch.setattr("app.workers.scraper_worker.get_settings", lambda: settings)
     monkeypatch.setattr("app.workers.scraper_worker._resolve_fixture_dir", lambda: None)
 
-    warning_calls: list[dict[str, object]] = []
+    error_calls: list[dict[str, object]] = []
 
     class _CapturingLogger:
-        def warning(self, event: str, **kwargs: object) -> None:
-            warning_calls.append({"event": event, **kwargs})
+        def warning(self, *_a: object, **_kw: object) -> None:
+            pass
 
         def info(self, *_a: object, **_kw: object) -> None:
             pass
 
-        def error(self, *_a: object, **_kw: object) -> None:
-            pass
+        def error(self, event: str, **kwargs: object) -> None:
+            error_calls.append({"event": event, **kwargs})
 
-    # Patch registry's logger so we capture the warning from get_registry().
     monkeypatch.setattr("app.services.sources.registry.logger", _CapturingLogger())
 
     from collections.abc import AsyncIterator
@@ -225,11 +226,9 @@ async def test_worker_logs_warning_for_unimplemented_sec_edgar(
 
     await run_polling_loop(interval_seconds=0, max_iterations=1)
 
-    # Assert -- warning was emitted for sec_edgar
-    assert any(
-        call["event"] == "source_adapter_enabled_but_not_implemented"
-        and call.get("source") == "sec_edgar"
-        for call in warning_calls
-    ), f"Expected sec_edgar warning, got: {warning_calls}"
+    # Assert -- error was emitted for missing User-Agent
+    assert any(call["event"] == "sec_edgar_user_agent_missing" for call in error_calls), (
+        f"Expected sec_edgar_user_agent_missing error, got: {error_calls}"
+    )
 
     get_settings.cache_clear()
