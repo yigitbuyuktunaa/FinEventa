@@ -15,6 +15,7 @@ import pytest
 from app.config import Settings
 from app.services.sources.kap import KapAdapter
 from app.services.sources.registry import SourceRegistry, get_registry
+from app.services.sources.sec_edgar import SecEdgarAdapter
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -30,6 +31,7 @@ def _make_settings(**overrides: object) -> Settings:
         "KAP_SCRAPING_ENABLED": False,
         "KAP_FIXTURE_MODE": False,
         "SEC_EDGAR_ENABLED": False,
+        "SEC_USER_AGENT": None,
         "TCMB_EVDS_ENABLED": False,
         "TUIK_ENABLED": False,
     }
@@ -129,17 +131,45 @@ def test_registry_fixture_mode_auto_enables_kap_with_warning(
 
 
 @pytest.mark.unit
-def test_registry_warns_on_unimplemented_sec_edgar(
+def test_registry_includes_sec_edgar_adapter_when_enabled_with_user_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Arrange
-    settings = _make_settings(SEC_EDGAR_ENABLED=True, KAP_SCRAPING_ENABLED=False)
+    # Arrange -- SEC_EDGAR_ENABLED=True with a valid SEC_USER_AGENT
+    settings = _make_settings(
+        SEC_EDGAR_ENABLED=True,
+        SEC_USER_AGENT="TestApp contact@test.com",
+        KAP_SCRAPING_ENABLED=False,
+    )
 
-    warning_calls: list[dict[str, object]] = []
+    # Act
+    registry = _make_registry(settings)
+    adapters = registry.enabled_adapters()
+
+    # Assert -- SecEdgarAdapter registered
+    assert len(adapters) == 1
+    assert isinstance(adapters[0], SecEdgarAdapter)
+    assert adapters[0].name == "sec_edgar"
+
+
+@pytest.mark.unit
+def test_registry_logs_error_and_skips_sec_edgar_when_user_agent_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange -- SEC_EDGAR_ENABLED but no SEC_USER_AGENT
+    settings = _make_settings(
+        SEC_EDGAR_ENABLED=True,
+        SEC_USER_AGENT=None,
+        KAP_SCRAPING_ENABLED=False,
+    )
+
+    error_calls: list[dict[str, object]] = []
 
     class _CapturingLogger:
         def warning(self, event: str, **kwargs: object) -> None:
-            warning_calls.append({"event": event, **kwargs})
+            pass
+
+        def error(self, event: str, **kwargs: object) -> None:
+            error_calls.append({"event": event, **kwargs})
 
         def info(self, *_args: object, **_kwargs: object) -> None:
             pass
@@ -149,14 +179,12 @@ def test_registry_warns_on_unimplemented_sec_edgar(
     # Act
     registry = _make_registry(settings)
 
-    # Assert -- warning was emitted
-    assert any(
-        call["event"] == "source_adapter_enabled_but_not_implemented"
-        and call.get("source") == "sec_edgar"
-        for call in warning_calls
-    ), f"Expected sec_edgar warning, got: {warning_calls}"
+    # Assert -- error logged
+    assert any(call["event"] == "sec_edgar_user_agent_missing" for call in error_calls), (
+        f"Expected sec_edgar_user_agent_missing error, got: {error_calls}"
+    )
 
-    # Assert -- no adapter was registered
+    # Assert -- adapter was NOT registered
     assert registry.enabled_adapters() == []
 
 

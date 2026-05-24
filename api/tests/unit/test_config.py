@@ -109,3 +109,52 @@ def test_ai_primary_model_rejects_unregistered_model_at_boot(
 
     with pytest.raises(ValidationError, match="not registered in MODEL_PRICING_PER_MTOK"):
         Settings()  # type: ignore[call-arg]
+
+
+@pytest.mark.unit
+def test_sec_user_agent_defaults_to_none_in_development(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("SEC_EDGAR_ENABLED", "false")
+
+    settings = Settings()  # type: ignore[call-arg]
+
+    assert settings.SEC_USER_AGENT is None
+
+
+@pytest.mark.unit
+def test_production_settings_reject_sec_edgar_enabled_without_user_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange -- production env with SEC enabled but no User-Agent
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/d")
+    monkeypatch.setenv("REDIS_URL", "rediss://h:6379/0")  # TLS required in prod
+    monkeypatch.setenv("APP_SECRET_KEY", "x" * 64)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SEC_EDGAR_ENABLED", "true")
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    monkeypatch.setenv("INTERNAL_ADMIN_TOKEN", "x" * 32)
+
+    # Act / Assert -- ValidationError raised at Settings construction
+    with pytest.raises(ValidationError, match="SEC_USER_AGENT is required"):
+        Settings()  # type: ignore[call-arg]
+
+
+@pytest.mark.unit
+def test_production_settings_accept_sec_edgar_enabled_with_user_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/d")
+    monkeypatch.setenv("REDIS_URL", "rediss://h:6379/0")
+    monkeypatch.setenv("APP_SECRET_KEY", "x" * 64)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SEC_EDGAR_ENABLED", "true")
+    monkeypatch.setenv("SEC_USER_AGENT", "FinEventa contact@fineventaapi.com")
+    monkeypatch.setenv("INTERNAL_ADMIN_TOKEN", "x" * 32)
+
+    # Should not raise
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.SEC_USER_AGENT == "FinEventa contact@fineventaapi.com"

@@ -2,6 +2,8 @@
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, computed_field
 
+from app.services.sources.sec_edgar import build_sec_filing_url
+
 KAP_BILDIRIM_URL_TEMPLATE: str = "https://www.kap.org.tr/tr/Bildirim/{kap_id}"
 
 
@@ -27,9 +29,16 @@ class KapNotificationResponseSchema(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def source_url(self) -> str:
-        """Public KAP URL for this notification, or empty string for non-KAP sources."""
-        if self.kap_id:
+        """Public URL for this filing, source-aware.
+
+        - kap: KAP bildirim detail page
+        - sec_edgar: EDGAR archive index URL (derived from accession number)
+        - other sources: empty string (no stable public URL pattern yet)
+        """
+        if self.source == "kap" and self.kap_id:
             return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        if self.source == "sec_edgar" and self.external_id:
+            return build_sec_filing_url(self.external_id)
         return ""
 
 
@@ -75,9 +84,16 @@ class KapNotificationDetailResponseSchema(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def source_url(self) -> str:
-        """Public KAP URL for this notification, or empty string for non-KAP sources."""
-        if self.kap_id:
+        """Public URL for this filing, source-aware.
+
+        - kap: KAP bildirim detail page
+        - sec_edgar: EDGAR archive index URL (derived from accession number)
+        - other sources: empty string (no stable public URL pattern yet)
+        """
+        if self.source == "kap" and self.kap_id:
             return KAP_BILDIRIM_URL_TEMPLATE.format(kap_id=self.kap_id)
+        if self.source == "sec_edgar" and self.external_id:
+            return build_sec_filing_url(self.external_id)
         return ""
 
 
