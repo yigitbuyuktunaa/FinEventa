@@ -397,8 +397,9 @@ async def test_get_filing_by_id_returns_sec_filing_detail(
     assert data["source"] == "sec_edgar"
     assert data["filing_type"] == "8-K"
     assert data["external_id"], "SEC filing must expose external_id (accession number)"
-    # source_url is empty for SEC in PR-4; PR-6 SEC adapter will inflate EDGAR URLs.
-    assert data["source_url"] == ""
+    # PR-6: SEC source_url is now built from accession number (CIK extract + EDGAR archive URL).
+    assert data["source_url"].startswith("https://www.sec.gov/Archives/edgar/data/")
+    assert data["source_url"].endswith("-index.htm")
 
 
 @pytest.mark.integration
