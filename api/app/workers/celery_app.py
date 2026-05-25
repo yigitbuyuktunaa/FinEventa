@@ -18,7 +18,11 @@ celery_app = Celery(
     "borsadata",
     broker=_settings.REDIS_URL,
     backend=_settings.REDIS_URL,
-    include=["app.workers.ai_worker", "app.workers.sec_edgar_worker"],
+    include=[
+        "app.workers.ai_worker",
+        "app.workers.sec_edgar_worker",
+        "app.workers.tcmb_evds_worker",
+    ],
 )
 
 celery_app.conf.update(
@@ -41,6 +45,11 @@ celery_app.conf.update(
         "refresh-sec-companies-weekly": {
             "task": "app.workers.sec_edgar_worker.refresh_sec_companies",
             "schedule": crontab(day_of_week="sunday", hour=4, minute=0),
+        },
+        "poll-tcmb-evds-daily": {
+            "task": "app.workers.tcmb_evds_worker.poll_tcmb_evds",
+            # 09:00 Europe/Istanbul (UTC+3, no DST since 2016)
+            "schedule": crontab(hour=6, minute=0),
         },
     },
     # Acknowledge the task only after it finishes (not on receipt).

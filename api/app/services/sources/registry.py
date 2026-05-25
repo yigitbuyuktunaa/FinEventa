@@ -13,6 +13,7 @@ from app.db.repositories.sec_companies import SecCompanyRepository
 from app.services.sources.base import SourceAdapter
 from app.services.sources.kap import KapAdapter
 from app.services.sources.sec_edgar import SecEdgarAdapter
+from app.services.sources.tcmb_evds import TcmbEvdsAdapter
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -84,11 +85,24 @@ def get_registry(
                 )
             )
     if settings.TCMB_EVDS_ENABLED:
-        logger.warning(
-            "source_adapter_enabled_but_not_implemented",
-            source="tcmb_evds",
-            note="TCMB EVDS adapter ships in Sprint 3 PR-7.",
-        )
+        if not settings.TCMB_EVDS_API_KEY:
+            logger.error(
+                "tcmb_evds_api_key_missing",
+                note=(
+                    "TCMB_EVDS_ENABLED=true but TCMB_EVDS_API_KEY is empty. "
+                    "Adapter skipped. Register at https://evds2.tcmb.gov.tr."
+                ),
+            )
+        else:
+            tcmb_fixture_dir = (fixture_dir / "tcmb_evds") if fixture_dir else None
+            adapters.append(
+                TcmbEvdsAdapter(
+                    http_client=http_client,
+                    api_key=settings.TCMB_EVDS_API_KEY,
+                    lookback_days=settings.TCMB_EVDS_LOOKBACK_DAYS,
+                    fixture_dir=tcmb_fixture_dir,
+                )
+            )
     if settings.TUIK_ENABLED:
         logger.warning(
             "source_adapter_enabled_but_not_implemented",

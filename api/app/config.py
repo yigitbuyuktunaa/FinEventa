@@ -228,6 +228,23 @@ class Settings(BaseSettings):
             "and APP_ENV=production."
         ),
     )
+    TCMB_EVDS_API_KEY: str | None = Field(
+        default=None,
+        description=(
+            "TCMB EVDS API key. Register at https://evds2.tcmb.gov.tr. "
+            "Required when TCMB_EVDS_ENABLED=true in production. Never logged."
+        ),
+    )
+    TCMB_EVDS_LOOKBACK_DAYS: int = Field(
+        default=7,
+        gt=0,
+        le=365,
+        description=(
+            "Days back to query each TCMB series per beat run. "
+            "Default 7 gives revision-catch overlap for weekly indicators. "
+            "Bounded 1-365 to prevent runaway lookback windows."
+        ),
+    )
 
     @model_validator(mode="after")
     def _validate_sec_user_agent_in_production(self) -> "Settings":
@@ -236,6 +253,15 @@ class Settings(BaseSettings):
                 "SEC_USER_AGENT is required when SEC_EDGAR_ENABLED=true in production. "
                 "Format: 'AppName contact@email.com'. "
                 "Set this in Railway's secret manager as SEC_USER_AGENT."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_tcmb_evds_api_key_in_production(self) -> "Settings":
+        if self.APP_ENV == "production" and self.TCMB_EVDS_ENABLED and not self.TCMB_EVDS_API_KEY:
+            raise ValueError(
+                "TCMB_EVDS_API_KEY is required when TCMB_EVDS_ENABLED=true in production. "
+                "Register at https://evds2.tcmb.gov.tr and set the key in Railway's secret manager."
             )
         return self
 
