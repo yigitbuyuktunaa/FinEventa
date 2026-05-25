@@ -189,32 +189,33 @@ def test_registry_logs_error_and_skips_sec_edgar_when_user_agent_missing(
 
 
 @pytest.mark.unit
-def test_registry_warns_on_unimplemented_tcmb(
+def test_registry_logs_error_when_tcmb_enabled_without_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Arrange
-    settings = _make_settings(TCMB_EVDS_ENABLED=True)
+    # Arrange -- TCMB_EVDS_ENABLED=True but no api key set
+    settings = _make_settings(TCMB_EVDS_ENABLED=True, TCMB_EVDS_API_KEY=None)
 
-    warning_calls: list[dict[str, object]] = []
+    error_calls: list[dict[str, object]] = []
 
     class _CapturingLogger:
-        def warning(self, event: str, **kwargs: object) -> None:
-            warning_calls.append({"event": event, **kwargs})
+        def warning(self, *_args: object, **_kwargs: object) -> None:
+            pass
 
         def info(self, *_args: object, **_kwargs: object) -> None:
             pass
+
+        def error(self, event: str, **kwargs: object) -> None:
+            error_calls.append({"event": event, **kwargs})
 
     monkeypatch.setattr("app.services.sources.registry.logger", _CapturingLogger())
 
     # Act
     registry = _make_registry(settings)
 
-    # Assert
-    assert any(
-        call["event"] == "source_adapter_enabled_but_not_implemented"
-        and call.get("source") == "tcmb_evds"
-        for call in warning_calls
-    ), f"Expected tcmb_evds warning, got: {warning_calls}"
+    # Assert -- error emitted for missing API key; adapter not registered
+    assert any(call["event"] == "tcmb_evds_api_key_missing" for call in error_calls), (
+        f"Expected tcmb_evds_api_key_missing error, got: {error_calls}"
+    )
     assert registry.enabled_adapters() == []
 
 

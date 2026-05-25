@@ -158,3 +158,55 @@ def test_production_settings_accept_sec_edgar_enabled_with_user_agent(
     # Should not raise
     settings = Settings()  # type: ignore[call-arg]
     assert settings.SEC_USER_AGENT == "FinEventa contact@fineventaapi.com"
+
+
+@pytest.mark.unit
+def test_production_settings_reject_tcmb_evds_enabled_without_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange -- production env with TCMB enabled but no API key
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/d")
+    monkeypatch.setenv("REDIS_URL", "rediss://h:6379/0")  # TLS required in prod
+    monkeypatch.setenv("APP_SECRET_KEY", "x" * 64)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TCMB_EVDS_ENABLED", "true")
+    monkeypatch.delenv("TCMB_EVDS_API_KEY", raising=False)
+    monkeypatch.setenv("INTERNAL_ADMIN_TOKEN", "x" * 32)
+
+    # Act / Assert -- ValidationError raised at Settings construction
+    with pytest.raises(ValidationError, match="TCMB_EVDS_API_KEY is required"):
+        Settings()  # type: ignore[call-arg]
+
+
+@pytest.mark.unit
+def test_production_settings_accept_tcmb_evds_enabled_with_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/d")
+    monkeypatch.setenv("REDIS_URL", "rediss://h:6379/0")
+    monkeypatch.setenv("APP_SECRET_KEY", "x" * 64)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TCMB_EVDS_ENABLED", "true")
+    monkeypatch.setenv("TCMB_EVDS_API_KEY", "some-key")
+    monkeypatch.setenv("INTERNAL_ADMIN_TOKEN", "x" * 32)
+
+    # Should not raise
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.TCMB_EVDS_API_KEY == "some-key"
+
+
+@pytest.mark.unit
+def test_production_settings_accept_tcmb_evds_disabled_without_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@h/d")
+    monkeypatch.setenv("REDIS_URL", "rediss://h:6379/0")
+    monkeypatch.setenv("APP_SECRET_KEY", "x" * 64)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("TCMB_EVDS_ENABLED", "false")
+    monkeypatch.delenv("TCMB_EVDS_API_KEY", raising=False)
+    monkeypatch.setenv("INTERNAL_ADMIN_TOKEN", "x" * 32)
+
+    # Should not raise -- disabled adapter does not require the key
+    settings = Settings()  # type: ignore[call-arg]
+    assert settings.TCMB_EVDS_API_KEY is None

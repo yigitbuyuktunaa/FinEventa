@@ -232,3 +232,64 @@ async def test_worker_logs_error_when_sec_edgar_enabled_without_user_agent(
     )
 
     get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# TCMB EVDS enabled without API key emits error and skips adapter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+async def test_worker_logs_error_when_tcmb_evds_enabled_without_api_key(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+
+    settings = _make_settings(
+        TCMB_EVDS_ENABLED=True,
+        TCMB_EVDS_API_KEY=None,
+        KAP_SCRAPING_ENABLED=False,
+        KAP_FIXTURE_MODE=False,
+    )
+    monkeypatch.setattr("app.workers.scraper_worker.get_settings", lambda: settings)
+    monkeypatch.setattr("app.workers.scraper_worker._resolve_fixture_dir", lambda: None)
+
+    error_calls: list[dict[str, object]] = []
+
+    class _CapturingLogger:
+        def warning(self, *_a: object, **_kw: object) -> None:
+            pass
+
+        def info(self, *_a: object, **_kw: object) -> None:
+            pass
+
+        def error(self, event: str, **kwargs: object) -> None:
+            error_calls.append({"event": event, **kwargs})
+
+    monkeypatch.setattr("app.services.sources.registry.logger", _CapturingLogger())
+
+    from collections.abc import AsyncIterator
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _fake_session_factory() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    monkeypatch.setattr("app.workers.scraper_worker.AsyncSessionFactory", _fake_session_factory)
+    monkeypatch.setattr("app.workers.scraper_worker.get_logger", lambda _: _CapturingLogger())
+
+    # Act
+    from app.workers.scraper_worker import run_polling_loop
+
+    await run_polling_loop(interval_seconds=0, max_iterations=1)
+
+    # Assert -- error was emitted for missing API key
+    assert any(call["event"] == "tcmb_evds_api_key_missing" for call in error_calls), (
+        f"Expected tcmb_evds_api_key_missing error, got: {error_calls}"
+    )
+
+    get_settings.cache_clear()
