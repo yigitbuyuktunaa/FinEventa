@@ -14,6 +14,7 @@ from app.services.sources.base import SourceAdapter
 from app.services.sources.kap import KapAdapter
 from app.services.sources.sec_edgar import SecEdgarAdapter
 from app.services.sources.tcmb_evds import TcmbEvdsAdapter
+from app.services.sources.tuik import TuikAdapter
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -104,10 +105,6 @@ def get_registry(
                 )
             )
     if settings.TUIK_ENABLED:
-        logger.warning(
-            "source_adapter_enabled_but_not_implemented",
-            source="tuik",
-            note="TUIK adapter ships in Sprint 3 PR-8.",
-        )
+        adapters.append(TuikAdapter())
 
     return SourceRegistry(adapters)

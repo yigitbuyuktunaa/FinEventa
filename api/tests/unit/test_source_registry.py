@@ -16,6 +16,7 @@ from app.config import Settings
 from app.services.sources.kap import KapAdapter
 from app.services.sources.registry import SourceRegistry, get_registry
 from app.services.sources.sec_edgar import SecEdgarAdapter
+from app.services.sources.tuik import TuikAdapter
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -220,32 +221,29 @@ def test_registry_logs_error_when_tcmb_enabled_without_api_key(
 
 
 @pytest.mark.unit
-def test_registry_warns_on_unimplemented_tuik(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
+def test_registry_includes_tuik_adapter_when_tuik_enabled() -> None:
+    # Arrange -- TUIK_ENABLED=True; placeholder adapter requires no credentials.
     settings = _make_settings(TUIK_ENABLED=True)
 
-    warning_calls: list[dict[str, object]] = []
+    # Act
+    registry = _make_registry(settings)
+    adapters = registry.enabled_adapters()
 
-    class _CapturingLogger:
-        def warning(self, event: str, **kwargs: object) -> None:
-            warning_calls.append({"event": event, **kwargs})
+    # Assert -- TuikAdapter registered with correct name
+    assert len(adapters) == 1
+    assert isinstance(adapters[0], TuikAdapter)
+    assert adapters[0].name == "tuik"
 
-        def info(self, *_args: object, **_kwargs: object) -> None:
-            pass
 
-    monkeypatch.setattr("app.services.sources.registry.logger", _CapturingLogger())
+@pytest.mark.unit
+def test_registry_no_tuik_in_adapters_when_tuik_disabled() -> None:
+    # Arrange -- TUIK_ENABLED=False (default)
+    settings = _make_settings(TUIK_ENABLED=False)
 
     # Act
     registry = _make_registry(settings)
 
-    # Assert
-    assert any(
-        call["event"] == "source_adapter_enabled_but_not_implemented"
-        and call.get("source") == "tuik"
-        for call in warning_calls
-    ), f"Expected tuik warning, got: {warning_calls}"
+    # Assert -- no adapter registered
     assert registry.enabled_adapters() == []
 
 
