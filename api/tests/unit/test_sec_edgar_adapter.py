@@ -312,3 +312,80 @@ async def test_fetch_company_master_includes_well_known_companies() -> None:
     assert "AAPL" in tickers
     assert "MSFT" in tickers
     assert "NVDA" in tickers
+
+
+# ---------------------------------------------------------------------------
+# HTTP get -- tenacity retry behaviour (PR-9)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_http_get_retries_on_429_then_succeeds() -> None:
+    """First call returns 429, second returns 200; adapter must succeed after 2 calls."""
+    # Arrange
+    response_429 = MagicMock(spec=httpx.Response)
+    response_429.status_code = 429
+    response_429.raise_for_status = MagicMock(
+        side_effect=httpx.HTTPStatusError(
+            "429 Too Many Requests",
+            request=MagicMock(),
+            response=response_429,
+        )
+    )
+
+    response_200 = MagicMock(spec=httpx.Response)
+    response_200.status_code = 200
+    response_200.raise_for_status = MagicMock()  # no-op on 200
+    response_200.content = b"<feed/>"
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_client.get = AsyncMock(side_effect=[response_429, response_200])
+
+    repo = AsyncMock(spec=SecCompanyRepository)
+    adapter = SecEdgarAdapter(
+        http_client=mock_client,
+        company_repo=repo,
+        user_agent="TestApp contact@test.com",
+        fixture_dir=None,
+    )
+
+    # Act
+    result = await adapter._http_get("https://www.sec.gov/test")
+
+    # Assert -- call went through on the second attempt
+    assert mock_client.get.call_count == 2
+    assert result is response_200
+
+
+@pytest.mark.unit
+async def test_http_get_raises_after_max_attempts_exhausted() -> None:
+    """All 3 attempts return 503; after exhausting retries the error must propagate."""
+    # Arrange
+    response_503 = MagicMock(spec=httpx.Response)
+    response_503.status_code = 503
+    # side_effect with an exception instance causes MagicMock to raise it on call.
+    response_503.raise_for_status = MagicMock(
+        side_effect=httpx.HTTPStatusError(
+            "503 Service Unavailable",
+            request=MagicMock(),
+            response=response_503,
+        )
+    )
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    # Return the same 503 mock for all 3 retry attempts.
+    mock_client.get = AsyncMock(return_value=response_503)
+
+    repo = AsyncMock(spec=SecCompanyRepository)
+    adapter = SecEdgarAdapter(
+        http_client=mock_client,
+        company_repo=repo,
+        user_agent="TestApp contact@test.com",
+        fixture_dir=None,
+    )
+
+    # Act / Assert -- HTTPStatusError must bubble up after 3 attempts
+    with pytest.raises(httpx.HTTPStatusError):
+        await adapter._http_get("https://www.sec.gov/test")
+
+    assert mock_client.get.call_count == 3

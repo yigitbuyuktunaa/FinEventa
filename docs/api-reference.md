@@ -1,21 +1,22 @@
 # API Reference
 
-> Sprint 2 itibariyle canlı endpoint'lerin tam sözleşmesi. Auth, envelope, pagination, error formatları.
-> URL base: lokal `http://localhost:8000`, prod `https://api.borsadata.io` (henüz yok).
+> Sprint 3 endpoint contracts. Covers /v1/filings (multi-source) and
+> /v1/kap/notifications (backward compat), auth, pagination, error format.
+> URL base: local `http://localhost:8000`, prod `https://api.finevent.io` (not yet live).
 
 ---
 
 ## Auth
 
-Public health endpoint (`GET /v1/health`) hariç tüm endpoint'ler API key gerektirir:
+All endpoints except `GET /v1/health` require an API key:
 
 ```
 Authorization: Bearer bdt_live_<rest>
 ```
 
-Key bulunmazsa veya geçersizse `401 invalid_api_key`. Key revoke edilmişse de aynı response.
+Key absent or invalid: `401 invalid_api_key`. Revoked keys return the same response.
 
-Self-serve signup henüz yok (Sprint 3 hedefi). Key'ler şimdilik manuel olarak DB'ye seed ediliyor.
+Self-serve signup is not yet available. Keys are seeded manually via DB.
 
 ---
 
@@ -31,9 +32,10 @@ Self-serve signup henüz yok (Sprint 3 hedefi). Key'ler şimdilik manuel olarak 
 }
 ```
 
-`pagination` sadece list endpoint'lerinde döner. Detail endpoint'lerinde `response_model_exclude={"pagination"}` ile JSON'dan çıkarılır.
+`pagination` appears only on list endpoints. Detail endpoints exclude it via
+`response_model_exclude={"pagination"}`.
 
-`disclaimer` her response'da sabit metindir.
+`disclaimer` is a fixed string on every response.
 
 ### Error
 
@@ -41,74 +43,72 @@ Self-serve signup henüz yok (Sprint 3 hedefi). Key'ler şimdilik manuel olarak 
 {
   "error": {
     "code": "not_found",
-    "message": "Notification 999999 not found.",
+    "message": "Filing 999999 not found.",
     "details": null
   }
 }
 ```
 
-`details` field'ı request validation hatalarında doldurulur (örn. `query.limit` field path'i).
+`details` is populated on request validation errors (e.g. field path `query.limit`).
 
 ---
 
-## Standart Error Code'ları
+## Standard Error Codes
 
-| Code | HTTP | Domain Exception | Anlam |
-|---|---|---|---|
-| `invalid_request` | 400 | `ValidationError`, FastAPI `RequestValidationError` | Eksik/yanlış query param, geçersiz tip |
-| `invalid_webhook_signature` | 400 | `InvalidWebhookSignature` | Stripe signature fail (henüz signup yok) |
-| `invalid_api_key` | 401 | `InvalidAPIKey` | Eksik/geçersiz/revoked key |
-| `forbidden` | 403 | `ForbiddenError` | Yetkili ama izinsiz (henüz kullanılmıyor) |
-| `not_found` | 404 | `NotFoundError` | Resource yok |
-| `conflict` | 409 | `ConflictError` | State çakışması |
-| `rate_limit_exceeded` | 429 | `RateLimitExceeded` | Tier limiti aşıldı (response'da `Retry-After` + `X-RateLimit-*` header'lar) |
-| `internal_error` | 500 | `BorsaDataError` (catch-all) | Beklenmeyen exception |
-| `upstream_error` | 502 | `UpstreamError`, `AIUpstreamError` | AI provider veya KAP scraper hata |
-| `ai_parse_error` | 502 | `AIParseError` | AI response JSON parse fail |
-| `service_unavailable` | 503 | `ServiceUnavailableError` | Planlı downtime |
-| `missing_api_key` | 503 | `MissingAPIKeyError` | AI provider key configured değil |
+| Code | HTTP | Meaning |
+|---|---|---|
+| `invalid_request` | 400 | Missing or invalid query param |
+| `invalid_api_key` | 401 | Missing, invalid, or revoked API key |
+| `forbidden` | 403 | Authenticated but unauthorized (not yet used) |
+| `not_found` | 404 | Resource does not exist |
+| `conflict` | 409 | State conflict |
+| `rate_limit_exceeded` | 429 | Tier limit exceeded. Response includes `Retry-After` + `X-RateLimit-*` headers |
+| `internal_error` | 500 | Unexpected server-side exception |
+| `upstream_error` | 502 | AI provider or scraper failure |
+| `ai_parse_error` | 502 | AI response failed structured JSON validation |
+| `service_unavailable` | 503 | Planned downtime |
+| `missing_api_key` | 503 | AI provider key not configured |
 
 ---
 
 ## Pagination
 
-Tüm list endpoint'leri offset-based:
+All list endpoints use offset-based pagination:
 
 ```
 ?limit=50&offset=0
 ```
 
-- `limit`: 1-200 (default 50)
-- `offset`: 0-100,000 (cap büyük table scan DoS önler)
-- `pagination.next` URL filter param'larını korur
-
-Response:
+- `limit`: 1-200 (default 50). `/v1/filings/latest` and `/v1/kap/notifications/latest`
+  cap at 50 and are non-paginated.
+- `offset`: 0-100,000 (cap prevents large table scans)
+- `pagination.next` preserves all current filter params
 
 ```json
 "pagination": {
   "total": 247,
   "limit": 50,
   "offset": 0,
-  "next": "/v1/kap/notifications?ticker=AKBNK&limit=50&offset=50"
+  "next": "/v1/filings?source=kap&limit=50&offset=50"
 }
 ```
 
-`offset + limit >= total` ise `next` null döner.
+`next` is `null` when `offset + limit >= total`.
 
 ---
 
-## Datetime, Number Format
+## Datetime and Number Format
 
-- Datetime: ISO 8601 UTC, timezone-aware (`2026-05-10T14:23:00Z` veya `+00:00`)
-- Naive datetime query param → 422 → handler 400 envelope'a çevirir
-- Sayılar JSON number olarak (string değil), sentiment 2 decimal, para 2 decimal
-- `null` explicit, eksik field değil
+- Datetime: ISO 8601 UTC, timezone-aware (`2026-05-10T14:23:00Z`)
+- Naive datetime in a query param returns `400 invalid_request`
+- Numbers as JSON `number` type (not string); sentiment to 2 decimal, money to 2 decimal
+- Explicit `null`, not an absent field
 
 ---
 
-## Rate Limit Header'ları
+## Rate Limit Headers
 
-Her successful response'da:
+On every successful response:
 
 ```
 X-RateLimit-Limit: 60
@@ -116,131 +116,44 @@ X-RateLimit-Remaining: 47
 X-RateLimit-Reset: 1747531200
 ```
 
-429 response'unda ayrıca:
+On a 429 response:
 
 ```
 Retry-After: 23
 ```
 
-Tier limitleri için bkz. [`architecture.md` § Auth + Rate Limit](architecture.md#auth--rate-limit-detayı).
+Tier limits: see [`docs/architecture.md` -- Auth and Rate Limit](architecture.md#auth-and-rate-limit).
 
 ---
 
-# Endpoint'ler
+# Endpoints
 
-## GET /v1/health
+## GET /v1/filings
 
-**Public** (auth gerekmez). Postgres + Redis health probe.
+List filings across all sources with optional filters.
 
-```bash
-curl http://localhost:8000/v1/health
-```
-
-```json
-{
-  "status": "ok",
-  "version": "0.3.0",
-  "environment": "development",
-  "dependencies": {
-    "postgres": { "status": "ok", "detail": null },
-    "redis":    { "status": "ok", "detail": null }
-  }
-}
-```
-
-`status`:
-- `"ok"` — her iki bağımlılık çalışıyor
-- `"degraded"` — en az biri down (response yine 200 döner; uptime monitor `status` field'ına bakmalı)
-
-`dependencies[*].status` `"down"` olduğunda `detail` exception class name'ini içerir (örn. `"ConnectionRefusedError"`).
-
----
-
-## GET /v1/companies
-
-BIST şirket listesi.
+**Auth:** API key required.
 
 Query params:
 
-| Param | Tip | Default | Açıklama |
-|---|---|---|---|
-| `sector` | string | - | Tam eşleşme (örn. `Bankacılık`) |
-| `search` | string | - | Ticker veya name üzerinde ILIKE (min 2 char). Wildcard otomatik escape edilir. |
-| `limit` | int | 50 | 1-200 |
-| `offset` | int | 0 | 0-100,000 |
-
-```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
-  "http://localhost:8000/v1/companies?sector=Bankacılık&limit=10"
-```
-
-```json
-{
-  "data": [
-    {
-      "ticker": "AKBNK",
-      "name": "AKBANK T.A.Ş.",
-      "sector": "Bankacılık",
-      "market": "BIST 30"
-    }
-  ],
-  "pagination": {
-    "total": 14,
-    "limit": 10,
-    "offset": 0,
-    "next": "/v1/companies?sector=Bankac%C4%B1l%C4%B1k&limit=10&offset=10"
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
-
----
-
-## GET /v1/companies/{ticker}
-
-Tek şirket profili.
-
-Path param: `ticker` — 2-10 karakter, `^[A-Z0-9]+$`. Lowercase girilse otomatik upper'a normalize edilir.
-
-```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
-  http://localhost:8000/v1/companies/AKBNK
-```
-
-```json
-{
-  "data": {
-    "ticker": "AKBNK",
-    "name": "AKBANK T.A.Ş.",
-    "sector": "Bankacılık",
-    "market": "BIST 30"
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
-
-Ticker yoksa: `404 not_found`.
-
----
-
-## GET /v1/kap/notifications
-
-KAP bildirim listesi.
-
-Query params:
-
-| Param | Tip | Açıklama |
+| Param | Type | Description |
 |---|---|---|
-| `ticker` | string | 2-10 char, `^[A-Z0-9]+$`, otomatik upper |
-| `from` | datetime | ISO 8601 timezone-aware; **inclusive** |
-| `to` | datetime | ISO 8601 timezone-aware; **exclusive** (yarı açık aralık) |
+| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` \| `tuik` |
+| `ticker` | string | 2-10 chars, `^[A-Z0-9]+$`, auto-uppercased |
+| `filing_type` | string | Source-specific: `8-K`, `macro_indicator`, etc. |
+| `category` | string | One of 9 category values (see taxonomy below) |
+| `from` | datetime | ISO 8601 timezone-aware, inclusive |
+| `to` | datetime | ISO 8601 timezone-aware, exclusive (half-open range) |
 | `enrichment_status` | string | `pending` \| `processing` \| `done` \| `failed` |
 | `limit` | int | 1-200, default 50 |
 | `offset` | int | 0-100,000, default 0 |
 
+`category` filter performs an INNER JOIN on `kap_enrichments` -- only
+AI-processed filings with that category are returned.
+
 ```bash
 curl -H "Authorization: Bearer bdt_live_xxx" \
-  "http://localhost:8000/v1/kap/notifications?ticker=AKBNK&from=2026-05-01T00:00:00Z&limit=10"
+  "http://localhost:8000/v1/filings?source=kap&ticker=AKBNK&limit=10"
 ```
 
 ```json
@@ -249,60 +162,64 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     {
       "id": 12345,
       "kap_id": "1234567",
+      "source": "kap",
+      "filing_type": null,
+      "external_id": "1234567",
       "ticker": "AKBNK",
-      "subject": "Olağan Genel Kurul Toplantısı Sonucu",
+      "subject": "Olagan Genel Kurul Toplantisi Sonucu",
       "published_at": "2026-05-10T14:23:00Z",
       "enrichment_status": "done",
       "source_url": "https://www.kap.org.tr/tr/Bildirim/1234567"
     }
   ],
-  "pagination": {
-    "total": 247,
-    "limit": 10,
-    "offset": 0,
-    "next": "/v1/kap/notifications?ticker=AKBNK&from=2026-05-01T00%3A00%3A00%2B00%3A00&limit=10&offset=10"
-  },
+  "pagination": { "total": 89, "limit": 10, "offset": 0, "next": "..." },
   "disclaimer": "Bu API yatirim tavsiyesi degildir."
 }
 ```
 
-Naive datetime (`?from=2026-05-01T00:00:00`) gönderirsen 400 `invalid_request`. `from >= to` da 400.
-
-`raw_html` ve `content` list response'unda **döndürülmez** (sadece detail endpoint'inde, ve `raw_html` orada da yok).
+`from >= to` returns `400 invalid_request`. Unrecognized `source`, `category`,
+or `enrichment_status` returns `400 invalid_request`.
 
 ---
 
-## GET /v1/kap/notifications/latest
+## GET /v1/filings/latest
 
-Demo/dashboard widget için son bildirimler. Non-paginated, max 50 satır.
+Returns the newest filings (all sources by default). Non-paginated, capped at 50 rows.
+By default returns only AI-enriched filings (`include_pending=false`).
+
+**Auth:** API key required.
 
 Query params:
 
-| Param | Tip | Default | Açıklama |
+| Param | Type | Default | Description |
 |---|---|---|---|
 | `limit` | int | 10 | 1-50 |
-| `ticker` | string | - | Opsiyonel ticker filter |
-| `category` | string | - | Stable category enum filter |
-| `include_pending` | bool | false | Varsayılan sadece `done` enrichment döner |
+| `source` | string | -- | Filter by source |
+| `ticker` | string | -- | Filter by ticker |
+| `filing_type` | string | -- | Filter by filing type |
+| `category` | string | -- | Filter by category |
+| `include_pending` | bool | false | Include filings without AI enrichment |
 
 ```bash
 curl -H "Authorization: Bearer bdt_live_xxx" \
-  "http://localhost:8000/v1/kap/notifications/latest?limit=10"
+  "http://localhost:8000/v1/filings/latest?source=tcmb_evds&limit=5"
 ```
 
-`category` değerleri: `announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
+Response shape is `FilingDetailResponseSchema` (same as `GET /v1/filings/{id}`).
 
 ---
 
-## GET /v1/kap/notifications/{notification_id}
+## GET /v1/filings/{filing_id}
 
-Tek bildirim + enrichment.
+Fetch a single filing with its enrichment record.
 
-Path param: `notification_id` — positive integer.
+**Auth:** API key required.
+
+Path param: `filing_id` -- positive integer.
 
 ```bash
 curl -H "Authorization: Bearer bdt_live_xxx" \
-  http://localhost:8000/v1/kap/notifications/12345
+  http://localhost:8000/v1/filings/12345
 ```
 
 ```json
@@ -310,9 +227,12 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
   "data": {
     "id": 12345,
     "kap_id": "1234567",
+    "source": "kap",
+    "filing_type": null,
+    "external_id": "1234567",
     "ticker": "AKBNK",
-    "subject": "Olağan Genel Kurul Toplantısı Sonucu",
-    "content": "Şirketimizin olağan genel kurulu...",
+    "subject": "Olagan Genel Kurul Toplantisi Sonucu",
+    "content": "Sirketimizin olagan genel kurulu...",
     "pdf_urls": ["https://kap.org.tr/.../genel_kurul.pdf"],
     "published_at": "2026-05-10T14:23:00Z",
     "fetched_at": "2026-05-10T14:23:42Z",
@@ -320,10 +240,11 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
     "source_url": "https://www.kap.org.tr/tr/Bildirim/1234567",
     "enrichment": {
       "notification_id": 12345,
-      "summary_tr": "Akbank'ın olağan genel kurulu...",
+      "summary_tr": "Akbank'in olagan genel kurulu...",
       "summary_en": "Akbank held its AGM...",
       "sentiment_score": 0.65,
-      "category": "management_change",
+      "category": "corporate_action",
+      "event_subtype": "agm_egm",
       "importance": "medium"
     }
   },
@@ -331,32 +252,81 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 }
 ```
 
-`enrichment` null olabilir (status `pending`/`processing`/`failed` ise).
+`enrichment` is `null` when status is `pending`, `processing`, or `failed`.
 
-`enrichment.ai_model`, `enrichment.ai_cost_usd`, `enrichment.prompt_version` ve `enrichment.processed_at` API'de **expose edilmez** (internal observability field'ları, DB'de tutuluyor ama public schema dışı). Bu liste `KapEnrichmentResponseSchema`'da kayıt altında.
+`raw_html` is never included in any response. `ai_model`, `ai_cost_usd`, and
+`prompt_version` are internal observability fields stored in DB but excluded from
+the public schema.
 
-Yok: `404 not_found`.
+`source_url` is computed per-source:
+- `kap`: KAP bildirim detail page URL
+- `sec_edgar`: EDGAR archive index URL derived from accession number
+- `tcmb_evds`, `tuik`: empty string (no stable public URL pattern)
+
+Not found: `404 not_found`.
 
 ---
 
-## AI Endpoint Üçlüsü — 4-State Semantik
+## FilingResponseSchema
 
-`GET /v1/kap/notifications/{id}/summary`, `/sentiment`, `/classify` aynı durum makinasını paylaşır:
+Shape returned by `GET /v1/filings` (list):
 
-| DB durumu | enrichment row | HTTP status | Response body |
-|---|---|---|---|
-| `done` | var | **200 OK** | enrichment payload (TR/EN summary, sentiment, vb.) |
-| `pending` veya `processing` | yok | **202 Accepted** | `EnrichmentPendingResponseSchema` |
-| `failed` | yok | **502 Bad Gateway** | `error.code = "upstream_error"` |
-| notification_id yok | — | **404 Not Found** | `error.code = "not_found"` |
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int | Internal DB primary key |
+| `kap_id` | string \| null | KAP bildirim ID; null for non-KAP rows |
+| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` \| `tuik` |
+| `filing_type` | string \| null | Source-specific: `8-K`, `macro_indicator`, etc. |
+| `external_id` | string | Dedup key within source |
+| `ticker` | string \| null | Ticker symbol |
+| `subject` | string \| null | Filing title or description |
+| `published_at` | datetime | ISO 8601 UTC |
+| `enrichment_status` | string | `pending` \| `processing` \| `done` \| `failed` |
+| `source_url` | string | Computed public URL for the filing; empty string if unavailable |
 
-202 response header:
+---
 
-```http
-Retry-After: 30
-```
+## FilingDetailResponseSchema
 
-202 response gövdesi:
+Shape returned by `GET /v1/filings/{id}` and `GET /v1/filings/latest`. Extends
+`FilingResponseSchema` with:
+
+| Field | Type | Notes |
+|---|---|---|
+| `content` | string \| null | Parsed text content of the filing |
+| `pdf_urls` | list[string] | Attached PDF URLs (KAP only; empty for other sources) |
+| `fetched_at` | datetime | When the adapter fetched this filing |
+| `enrichment` | object \| null | AI enrichment record (null if not yet processed) |
+
+Enrichment object fields:
+
+| Field | Type | Notes |
+|---|---|---|
+| `notification_id` | int | Foreign key to filing |
+| `summary_tr` | string \| null | Turkish AI summary |
+| `summary_en` | string \| null | English AI summary |
+| `sentiment_score` | float \| null | -1.0 (negative) to +1.0 (positive). Textual tone, not price forecast. |
+| `category` | string \| null | One of 9 KapCategory values |
+| `event_subtype` | string \| null | One of 18 EventSubtype values; null when not applicable |
+| `importance` | string \| null | `low` \| `medium` \| `high`. Workflow priority estimate, not price impact. |
+
+---
+
+## GET /v1/filings/{filing_id}/summary
+## GET /v1/filings/{filing_id}/sentiment
+## GET /v1/filings/{filing_id}/classify
+
+These three endpoints expose stored AI enrichment results via the 4-state
+semantics (same as their `/v1/kap/notifications/{id}/*` counterparts):
+
+| DB status | HTTP | Response |
+|---|---|---|
+| `done` | 200 | Enrichment payload |
+| `pending` or `processing` | 202 | `EnrichmentPendingResponseSchema` + `Retry-After: 30` header |
+| `failed` | 502 | `error.code = "upstream_error"` |
+| (id not found) | 404 | `error.code = "not_found"` |
+
+202 response body:
 
 ```json
 {
@@ -366,15 +336,199 @@ Retry-After: 30
     "message": "Notification enrichment is not ready yet.",
     "retry_after_seconds": 30
   },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+  "disclaimer": "..."
 }
 ```
 
-`status` `"pending"` veya `"processing"` — kullanıcı bunları aynı şekilde "henüz hazır değil, sonra dene" olarak yorumlamalı.
+---
+
+## Category Taxonomy v2 (9 values)
+
+Used in the `category` field on enrichment objects and as a filter on list endpoints.
+
+| Value | Meaning |
+|---|---|
+| `announcement` | Generic corporate disclosure |
+| `dividend` | Cash or stock dividend |
+| `corporate_action` | AGM, EGM, buyback, capital increase, management change |
+| `financial_report` | Quarterly/annual results, financial statements |
+| `material_event` | Unexpected material event (includes bankruptcy) |
+| `regulatory` | SPK/SEC penalty, regulatory action, regulation_fd |
+| `merger_acquisition` | M&A announcement, tender offer, acquisition |
+| `macro_data` | Country-level economic data (TCMB EVDS, TuIK) |
+| `other` | Uncategorizable |
+
+Note: Sprint 2 used 11 category values. Migration 005 consolidated
+`agm_egm`, `share_buyback`, `capital_increase`, `management_change`, and
+`related_party` into `corporate_action`. The removed granularity is preserved in
+`event_subtype`.
 
 ---
 
-## GET /v1/kap/notifications/{notification_id}/summary
+## EventSubtype Taxonomy (18 values)
+
+Fine-grain classification nested under `category`. `null` when not applicable.
+
+Corporate action subtypes:
+`agm_egm`, `share_buyback`, `capital_increase`, `management_change`,
+`related_party_transaction`, `executive_departure`
+
+Material / regulatory subtypes:
+`bankruptcy`, `litigation`, `regulation_fd`, `spk_penalty`
+
+M&A subtypes:
+`merger_announcement`, `tender_offer`
+
+Macro subtypes:
+`inflation_release`, `policy_rate_decision`, `fx_reserves`, `usd_try_rate`,
+`employment_report`, `production_index`
+
+AI responses returning values outside this set cause a `AIParseError` and a
+worker retry rather than silently persisting unknown data.
+
+---
+
+## Backward Compatibility: /v1/kap/notifications
+
+The `/v1/kap/notifications/*` namespace is preserved from Sprint 1/2 and returns
+only `source="kap"` rows. It will not return SEC EDGAR, TCMB EVDS, or TuIK data
+even if those sources are enabled.
+
+Use `/v1/filings` for multi-source queries. The KAP namespace is kept for
+existing integrations and will not be removed before a major version bump.
+
+### GET /v1/kap/notifications
+
+Same query params as `/v1/filings` except `source` is fixed to `kap` and
+`filing_type` is not accepted. Returns `KapNotificationResponseSchema`.
+
+### GET /v1/kap/notifications/latest
+
+Same as `/v1/filings/latest?source=kap` but returns `KapNotificationDetailResponseSchema`.
+
+### GET /v1/kap/notifications/{notification_id}
+
+Same as `/v1/filings/{filing_id}` but returns 404 for non-KAP rows to avoid
+leaking source details through the KAP namespace.
+
+---
+
+## GET /v1/health
+
+**Public.** Postgres + Redis health probe.
+
+```bash
+curl http://localhost:8000/v1/health
+```
+
+```json
+{
+  "status": "ok",
+  "version": "0.4.0",
+  "environment": "development",
+  "dependencies": {
+    "postgres": { "status": "ok", "detail": null },
+    "redis":    { "status": "ok", "detail": null }
+  }
+}
+```
+
+`status` is `"ok"` when both dependencies are healthy, `"degraded"` otherwise.
+The response is always HTTP 200; uptime monitors should inspect the `status` field.
+
+---
+
+## GET /v1/companies
+
+BIST company list.
+
+Query params: `sector`, `search` (ILIKE on ticker or name, min 2 chars),
+`limit` (1-200, default 50), `offset` (0-100,000).
+
+```bash
+curl -H "Authorization: Bearer bdt_live_xxx" \
+  "http://localhost:8000/v1/companies?sector=Bankacilik&limit=10"
+```
+
+---
+
+## GET /v1/companies/{ticker}
+
+Single company profile. Ticker is auto-uppercased. Returns `404 not_found` for
+unknown tickers.
+
+---
+
+## GET /internal/status
+
+Internal operational snapshot. Requires `INTERNAL_ADMIN_TOKEN` bearer token,
+not a regular API key.
+
+When `INTERNAL_ADMIN_TOKEN` is unset the endpoint returns `404` (existence
+not disclosed). Wrong token returns `401`.
+
+```bash
+curl -H "Authorization: Bearer $INTERNAL_ADMIN_TOKEN" \
+  http://localhost:8000/internal/status
+```
+
+```json
+{
+  "data": {
+    "last_scrape_at": "2026-05-27T14:23:42Z",
+    "notifications_today": 317,
+    "enrichment_status_counts": {
+      "pending": 12,
+      "processing": 3,
+      "done": 8421,
+      "failed": 1
+    },
+    "dependencies": { "postgres": "ok", "redis": "ok" },
+    "ai_config": {
+      "anthropic_key_present": true,
+      "openai_key_present": false,
+      "primary_model": "claude-haiku-4-5-20251001"
+    }
+  },
+  "disclaimer": "..."
+}
+```
+
+---
+
+## GET /v1/usage
+
+Authenticated caller's usage summary for the current UTC day.
+
+```bash
+curl -H "Authorization: Bearer bdt_live_xxx" \
+  http://localhost:8000/v1/usage
+```
+
+```json
+{
+  "data": {
+    "period": "today_utc",
+    "period_start": "2026-05-27T00:00:00+00:00",
+    "period_end":   "2026-05-28T00:00:00+00:00",
+    "requests": 142,
+    "tokens": 0,
+    "by_endpoint": [
+      { "endpoint": "/v1/filings", "requests": 89, "tokens": 0 },
+      { "endpoint": "/v1/filings/{filing_id}/summary", "requests": 53, "tokens": 0 }
+    ]
+  },
+  "disclaimer": "..."
+}
+```
+
+`tokens` is always `0` in Sprint 3 -- stored enrichment endpoints do not make
+live AI calls. The field is reserved for future on-demand re-enrichment endpoints.
+The `/v1/usage` call itself is not counted in the response.
+
+---
+
+## AI Endpoint Pair: /v1/kap/notifications/{id}/summary
 
 ```bash
 curl -H "Authorization: Bearer bdt_live_xxx" \
@@ -387,155 +541,25 @@ curl -H "Authorization: Bearer bdt_live_xxx" \
 {
   "data": {
     "notification_id": 12345,
-    "summary_tr": "Akbank'ın olağan genel kurulu 10 Mayıs'ta yapıldı; 2025 yılı için 4.20 TL nakit temettü kararı alındı.",
-    "summary_en": "Akbank held its AGM on May 10, deciding on a 4.20 TL cash dividend for FY2025.",
+    "summary_tr": "Akbank'in olagan genel kurulu 10 Mayis'ta yapildi.",
+    "summary_en": "Akbank held its AGM on May 10.",
     "processed_at": "2026-05-10T14:25:11Z"
   },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+  "disclaimer": "..."
 }
 ```
 
-`ai_model` API'de expose edilmez (PR #13'te public response'tan kaldırıldı, internal observability field'ı).
+`ai_model` is not exposed in the public response. It is stored internally for
+cost tracking.
 
----
+## /v1/kap/notifications/{id}/sentiment
 
-## GET /v1/kap/notifications/{notification_id}/sentiment
+200 response includes `sentiment_score` (float, -1.0 to +1.0) and `processed_at`.
+Score reflects textual tone, not stock-price forecast.
 
-200 response:
+## /v1/kap/notifications/{id}/classify
 
-```json
-{
-  "data": {
-    "notification_id": 12345,
-    "sentiment_score": 0.65,
-    "processed_at": "2026-05-10T14:25:11Z"
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
+200 response includes `category`, `importance` (`low`|`medium`|`high`), and
+`processed_at`. `importance` is a workflow priority estimate, not expected price impact.
 
-`sentiment_score`: `-1.0` (çok negatif) ile `+1.0` (çok pozitif) arası float, 2 decimal. Bu değer bildirimin metinsel tonunu ifade eder; hisse fiyat beklentisi veya yatırım tavsiyesi değildir.
-
----
-
-## GET /v1/kap/notifications/{notification_id}/classify
-
-200 response:
-
-```json
-{
-  "data": {
-    "notification_id": 12345,
-    "category": "management_change",
-    "importance": "medium",
-    "processed_at": "2026-05-10T14:25:11Z"
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
-
-`importance`: `"low"` | `"medium"` | `"high"`. İş akışı açısından öncelik tahminidir, fiyat etkisi değildir.
-
-`category` stable enum'dur: `announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
-
----
-
-## GET /internal/status
-
-Internal operational endpoint. Normal API key kabul etmez.
-
-Auth:
-
-```http
-Authorization: Bearer <INTERNAL_ADMIN_TOKEN>
-```
-
-`INTERNAL_ADMIN_TOKEN` env'de set değilse endpoint 404 döner. Yanlış veya eksik token 401 döner.
-
-```json
-{
-  "data": {
-    "last_scrape_at": "2026-05-19T14:23:42Z",
-    "notifications_today": 317,
-    "enrichment_status_counts": {
-      "pending": 12,
-      "processing": 3,
-      "done": 8421,
-      "failed": 1
-    },
-    "dependencies": {
-      "postgres": "ok",
-      "redis": "ok"
-    },
-    "ai_config": {
-      "anthropic_key_present": true,
-      "openai_key_present": false,
-      "primary_model": "claude-haiku-4-5-20251001"
-    }
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
-
----
-
-## GET /v1/usage
-
-Authenticated kullanıcının UTC gün başlangıcından itibaren kullanım özeti.
-
-```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
-  http://localhost:8000/v1/usage
-```
-
-```json
-{
-  "data": {
-    "period": "today_utc",
-    "period_start": "2026-05-18T00:00:00+00:00",
-    "period_end":   "2026-05-19T00:00:00+00:00",
-    "requests": 142,
-    "tokens": 0,
-    "by_endpoint": [
-      {
-        "endpoint": "/v1/kap/notifications",
-        "requests": 89,
-        "tokens": 0
-      },
-      {
-        "endpoint": "/v1/kap/notifications/{notification_id}/summary",
-        "requests": 53,
-        "tokens": 0
-      }
-    ]
-  },
-  "disclaimer": "Bu API yatirim tavsiyesi degildir."
-}
-```
-
-Önemli:
-
-- `period_start`/`period_end` UTC midnight'lar; aralık half-open ([start, end))
-- `requests` UsageTrackingMiddleware tarafından her authenticated istek sonrası yazılır
-- **`/v1/usage`'in kendi çağrısı bu cevapta sayılmaz** çünkü kayıt response döndükten sonra yazılıyor
-
-Tokens davranışı (Sprint 1 sonu):
-
-- `tokens_consumed` opsiyonel bir field. Route handler `request.state.tokens_consumed`'a `int` basarsa middleware bunu okur ve DB'ye yazar
-- Şu anki Sprint 1 endpoint'lerinden **hiçbiri bu field'ı basmıyor.** AI read endpoint'leri DB'deki stored result'ı okur, runtime AI çağrısı yapmaz → token tüketmez
-- Dolayısıyla pratikte `/v1/usage` cevabında `tokens` ve `by_endpoint[*].tokens` her zaman `0`
-- Mekanizma ileride live AI çağrısı yapan endpoint eklendiğinde (örn. on-demand re-enrich) kullanılmak üzere yerinde duruyor. O zaman bu döküman güncellenecek.
-
----
-
-## Stripe / Billing
-
-Henüz yok. Sprint 3 hedefi. Webhook endpoint açıldığında bu dosya `POST /v1/webhooks/stripe` bölümü ile güncellenecek.
-
-## WebSocket
-
-Henüz yok. Sprint 3 hedefi.
-
-## Bilanço Analizi
-
-Henüz yok. Sprint 3 hedefi (`/v1/companies/{ticker}/financials/latest`, `POST /v1/financials/analyze`).
+All three endpoints share the 4-state semantics described above.

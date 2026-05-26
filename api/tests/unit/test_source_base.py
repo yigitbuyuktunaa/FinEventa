@@ -232,3 +232,56 @@ async def test_persist_batch_logs_warning_on_per_row_failure(
     )
     assert "ERR-001" in combined, "external_id must appear in the warning"
     assert "RuntimeError" in combined, "error_type must appear in the warning"
+
+
+@pytest.mark.unit
+async def test_persist_batch_error_message_is_truncated_to_200_chars() -> None:
+    """error_message field in the warning log must be capped at 200 characters.
+
+    Verifies the sanitization guard: long error messages (e.g. HTML blobs or
+    URLs with tokens) must not appear in full in structured log output.
+    """
+    import app.services.sources.base as base_module
+
+    # Arrange -- a minimal concrete adapter
+    class _TestAdapter(SourceAdapter):
+        name = "sec_edgar"
+
+        async def fetch_latest(self, limit: int = 50) -> list[ParsedFiling]:
+            return []
+
+    adapter = _TestAdapter()
+    filing = _make_filing(source="sec_edgar", external_id="LONG-ERR-001")
+
+    # Build a message that is definitely longer than 200 characters.
+    long_message = "x" * 500
+    mock_repo = MagicMock()
+    mock_repo.get_by_source_external_id = AsyncMock(return_value=None)
+    mock_repo.upsert = AsyncMock(side_effect=ValueError(long_message))
+
+    # Monkeypatch the module-level logger to capture kwargs passed to warning().
+    captured_calls: list[dict[str, object]] = []
+    original_warning = base_module.logger.warning
+
+    def _capture_warning(event: str, **kwargs: object) -> None:
+        captured_calls.append({"event": event, **kwargs})
+        original_warning(event, **kwargs)
+
+    base_module.logger.warning = _capture_warning  # type: ignore[method-assign]
+    try:
+        result = await adapter.persist_batch([filing], mock_repo)
+    finally:
+        base_module.logger.warning = original_warning  # type: ignore[method-assign]
+
+    # Assert -- failed count correct
+    assert result.failed == 1
+
+    # Assert -- error_message was captured and is at most 200 chars
+    assert len(captured_calls) == 1
+    call = captured_calls[0]
+    assert call["event"] == "filing_persist_failed"
+    assert call["error_type"] == "ValueError"
+    assert "error_message" in call, "Key must be 'error_message', not 'error'"
+    assert len(str(call["error_message"])) <= 200, (
+        f"error_message length {len(str(call['error_message']))} exceeds 200"
+    )

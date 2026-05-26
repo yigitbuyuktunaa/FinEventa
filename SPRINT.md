@@ -7,12 +7,14 @@
 
 ## Mevcut Sprint
 
-**Sprint 3 — Multi-Source Foundation + SEC + TCMB**
+**Sprint 3 -- Multi-Source Foundation + SEC + TCMB**
 **Süre:** 3 hafta (2026-05-19 → 2026-06-08)
-**Status:** Plan onaylandı (2026-05-19), implementation başlayacak.
-**Versiyon hedefi:** v0.4.0
+**Status:** TAMAMLANDI (2026-05-27). Tüm PR'lar merge edildi.
+**Versiyon:** v0.4.0 (released)
 **Repo:** Private kalır (Yiğit kararı 2026-05-19).
 **Marka adı:** FinEventa (BorsaData → FinEventa pivot bu sprintte).
+
+Detay: [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md).
 
 ---
 
@@ -338,6 +340,34 @@ PR #18 (`8d48f4a`). 9-item: orphan recovery, admin status endpoint, reprocess sc
 
 9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit, per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection. 12 PR. Detay: [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
 
+### Sprint 3 -- Multi-Source Foundation (TAMAM, 2026-05-27)
+
+`e3a4fe9`. SEC EDGAR 8-K adapter, TCMB EVDS 4 indicator adapter, TuIK placeholder, migration 005 (source/filing_type/external_id/event_subtype), category v2 (9 values), /v1/filings generic endpoints, source-aware AI prompt routing, FinEventa brand pivot. ~320 test, %80+ coverage. Detay: [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md).
+
+### Sprint 2 — Hardening + Data Depth + Demo Polish (TAMAM, 2026-05-19)
+
+PR #18 (`8d48f4a`). 9-item: orphan recovery, admin status endpoint, reprocess script, single-call AI (3→1), category taxonomy v1 (11-value), API polish, BIST 30 backfill script (KAP JS render nedeniyle veri gelmedi), /latest endpoint. 279 test, %83.10 coverage. Codex implementation + Claude Code audit pattern. Detay: [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md).
+
+### Sprint 1 — Core API (TAMAM, 2026-05-12 → 2026-05-18)
+
+9 canlı endpoint, API key auth (bcrypt), tier-aware sliding window rate limit, per-request usage tracking, AI worker (Celery Beat, idempotent), 4-state AI endpoint semantik, settings-driven AI model selection. 12 PR. Detay: [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md).
+
 ### Sprint 0 — Foundation (TAMAM, 2026-05-12 → 2026-05-14)
 
 PR #1 (`c373c1f`) + PR #2 (`4ae6eec`). Repo iskeleti, KAP scraper (live mode artık çalışmıyor — fixture mode OK), AI enrichment POC, 3 model + migration 001, 69 ticker seed, Docker stack.
+
+---
+
+## Sprint 4 Backlog (Planlaniyor)
+
+Sprint 4 scope (tahmini baslangic: 2026-06-01):
+
+- **TuIK real HTTP implementation** -- `TuikAdapter.fetch_latest()`, TuIK open-data API
+- **Developer dashboard** -- Next.js, usage graphs, webhook subscription management
+- **Webhook CRUD + delivery worker** -- subscription model, signed POST delivery, retry queue
+- **Stripe billing + signup** -- checkout flow, API key generation on payment, email
+- **Old AI method cleanup** -- remove DEPRECATED `summarize()`, `sentiment()`, `classify()` from `ai_enricher.py`
+- **Mintlify public docs** -- OpenAPI export pipeline, `docs.finevent.io`
+- **Cursor pagination** -- for large historical dataset queries
+
+Sprint 5+: SEC 10-K/10-Q full text, Bloomberg/ECB adapters, multi-tenant scale-out, bilanço PDF analizi.

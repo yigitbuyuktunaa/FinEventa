@@ -1,269 +1,338 @@
 # Operations Runbook
 
-> Deploy, smoke test, AI model swap, Redis/Postgres incident yanıtı, worker izleme. Production canlı değil ama runbook hazır olsun ki canlıya çıkarken sıfırdan yazmayalım.
+> Deploy, smoke test, Celery beat tasks, source enable/disable, AI model swap,
+> Redis/Postgres incident response, worker monitoring. Production is not yet
+> live but the runbook is maintained so we do not write it from scratch at
+> launch.
 
 ---
 
 ## Pre-Deploy Checklist
 
-Production'a `main`'den deploy etmeden önce:
+Before deploying `main` to production:
 
-- [ ] CI yeşil (`gh pr checks` veya GitHub Actions sayfası)
-- [ ] `main` lokal güncel (`git pull --ff-only origin main`)
-- [ ] Yeni migration var mı? `ls api/alembic/versions/ | sort | tail -3`
-- [ ] Yeni env var var mı? `git diff HEAD~1 api/app/config.py` ile yeni Field eklenip eklenmediğini kontrol et
-- [ ] Breaking change var mı? Conventional commit'lerde `feat!:` veya body'de `BREAKING CHANGE:` ara
-- [ ] Coverage düşmedi mi? CI artifact'inde `coverage.xml` raporuna bak
-- [ ] CHANGELOG güncel mi? (henüz CHANGELOG.md yok — Sprint 2 docs sprint'inde eklenecek)
+- [ ] CI green (`gh pr checks` or GitHub Actions page)
+- [ ] `main` locally up-to-date (`git pull --ff-only origin main`)
+- [ ] New migration? `ls api/alembic/versions/ | sort | tail -5`
+- [ ] New env var? `git diff HEAD~1 api/app/config.py` -- look for new `Field(` entries
+- [ ] Breaking change? Search conventional commits for `feat!:` or `BREAKING CHANGE:`
+- [ ] Coverage not regressed? Check `coverage.xml` in CI artifacts
+- [ ] Source flags match intended deployment? Verify `KAP_SCRAPING_ENABLED`,
+  `SEC_EDGAR_ENABLED`, `TCMB_EVDS_ENABLED` in Railway Variables
 
 ---
 
 ## Deploy (Railway)
 
-Railway `main` push'unda otomatik deploy yapacak şekilde set edilmeli (henüz değil; manuel `railway up` ile deploy ediliyor).
-
-### Manuel Deploy
+### Manual Deploy
 
 ```bash
 railway login
-railway link borsadata-api               # ilk seferde
-railway up                                # api service
-railway up --service worker               # worker service
+railway link finevent-api               # first time only
+railway up                               # api service
+railway up --service worker              # worker service
 ```
 
 ### Migration
 
-Deploy sırasında migration çalıştırmak için iki yöntem var:
+Run after each deploy that includes a new Alembic revision:
 
-1. **Pre-deploy hook** (önerilen, henüz set edilmedi): `railway.json` `releaseCommand` field'ı ile
-2. **Manuel**: `railway run alembic upgrade head` her deploy sonrası
+```bash
+railway run alembic upgrade head --service api
+```
 
-Migration **idempotent** olmalı (Alembic upgrade her zaman). Aynı revision iki kez `upgrade head` çağrılırsa no-op döner.
+Migration is idempotent: running `upgrade head` twice on the same revision is a
+no-op. Rollback: `railway run alembic downgrade -1 --service api`. If a data
+migration is included, prefer fix-forward over rollback.
 
 ### Rollback
 
-- **Image rollback:** Railway dashboard → Deployments → previous deploy → Redeploy
-- **Migration rollback:** `railway run alembic downgrade -1`
-  - Data migration varsa rollback **yapma** — fix-forward bir migration yaz
+- **Image:** Railway dashboard -> Deployments -> previous deploy -> Redeploy
+- **Migration:** `railway run alembic downgrade -1 --service api` (data migrations
+  may be lossy; assess before running)
 
 ---
 
 ## Smoke Test (Post-Deploy)
 
-Her deploy sonrası manuel olarak (Sprint 2'de script'leşecek):
+Run `api/scripts/smoke.sh` after every deploy. The script performs a pre-flight
+Docker check and then verifies the following:
+
+1. `/v1/health` returns `{"status": "ok"}`
+2. Unauthenticated request returns `401`
+3. Authenticated request to `/v1/companies?limit=1` returns data
+4. `/v1/filings/latest` returns a list (may be empty on a fresh deploy)
+5. `/v1/kap/notifications?limit=1` returns a list (backward compat check)
+6. Rate limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`)
+   are present on authenticated responses
+7. `/v1/usage` returns `{"period": "today_utc"}`
 
 ```bash
-BASE=https://api.borsadata.io
-KEY=bdt_live_xxx_smoke_test_key
+BASE=https://api.finevent.io KEY=bdt_live_xxx_smoke ./api/scripts/smoke.sh
+```
 
-# 1. Health
+Note: `api/scripts/smoke.sh` is created in Sprint 3 PR-9. If the file does not
+exist, use the manual curl set in the section below.
+
+### Manual Smoke Curl Set
+
+```bash
+BASE=https://api.finevent.io
+KEY=bdt_live_xxx
+
+# Health
 curl -s $BASE/v1/health | jq '.status'
-# beklenen: "ok"
+# expected: "ok"
 
-# 2. Auth (no key)
+# Auth (no key)
 curl -s -o /dev/null -w "%{http_code}\n" $BASE/v1/companies
-# beklenen: 401
+# expected: 401
 
-# 3. Auth (valid key)
-curl -s -H "Authorization: Bearer $KEY" $BASE/v1/companies?limit=1 | jq '.data | length'
-# beklenen: 1
+# Auth (valid key)
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/companies?limit=1" | jq '.data | length'
+# expected: 1
 
-# 4. KAP list
+# Multi-source filings
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/filings/latest?limit=5" | jq '.data | length'
+# expected: 0-5
+
+# KAP backward compat
 curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/kap/notifications?limit=1" | jq '.data | length'
-# beklenen: >=0
+# expected: 0 or 1 (may be 0 if KAP scraping disabled)
 
-# 5. Rate limit headers
-curl -s -I -H "Authorization: Bearer $KEY" $BASE/v1/companies?limit=1 | grep -i x-ratelimit
-# beklenen: X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset
+# Rate limit headers
+curl -s -I -H "Authorization: Bearer $KEY" "$BASE/v1/companies?limit=1" | grep -i x-ratelimit
+# expected: X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset
 
-# 6. Usage
-curl -s -H "Authorization: Bearer $KEY" $BASE/v1/usage | jq '.data.period'
-# beklenen: "today_utc"
+# Usage
+curl -s -H "Authorization: Bearer $KEY" "$BASE/v1/usage" | jq '.data.period'
+# expected: "today_utc"
 ```
 
-Herhangi biri fail → ya Sentry'ye bak ya Railway logs (aşağıda).
+Any failure: check Sentry, then Railway logs.
 
 ---
 
-## Sentry
+## Celery Beat Schedule
 
-Production'da `SENTRY_DSN` set edilmiş olmalı. Her uncaught exception otomatik gider. Manuel capture sadece fail-open path'larda:
+| Task | Cadence | UTC schedule | Purpose |
+|---|---|---|---|
+| `enqueue_pending_enrichments` | Every 60s | Continuous | Claims up to 50 `pending` rows, dispatches `enrich_notification` tasks |
+| `rescue_orphan_processing` | Every 300s | Every 5 min | Resets `processing` rows older than 10 min to `pending`; `last_error='orphan_recovered'` |
+| `refresh_sec_companies` | Weekly | Sunday 04:00 UTC | Refreshes `sec_companies` from SEC `company_tickers.json` |
+| `poll_tcmb_evds` | Daily | 06:00 UTC (09:00 Istanbul) | Fetches TCMB EVDS series for `TCMB_EVDS_LOOKBACK_DAYS` days back |
 
-```python
-sentry_sdk.capture_exception(exc)   # rate_limit + usage_tracking Redis fail-open
-```
+The 06:00 UTC value for TCMB is chosen because Istanbul is UTC+3 with no DST
+since 2016. The UTC schedule is the source of truth; the Istanbul note is a
+human-readable comment.
 
-Sentry dashboard:
-- **Issues** tab'ında yeni gelenleri tetikleyici exception class'ına göre filtrele
-- `tags.environment: production` ile staging'i ayır
-- `traces_sample_rate=0.1` olduğu için performance trace'lerin %10'u sample'lı
-
----
-
-## Railway Logs
-
-```bash
-railway logs                          # canlı tail
-railway logs --service api -n 200     # api son 200 satır
-railway logs --service worker -n 200  # worker son 200 satır
-```
-
-Structured (JSON) log'lar, `jq` ile filtrele:
+Beat runs in the same process as the Celery worker via `-B`. To scale workers
+horizontally, move Beat to a separate process:
 
 ```bash
-railway logs --service api -n 1000 | jq -c 'select(.level == "error")'
-railway logs --service worker -n 1000 | jq -c 'select(.event == "ai_worker_cost_recorded") | {id: .notification_id, cost: .total_cost_usd}'
+# In one container
+celery -A app.workers.celery_app beat -l info
+
+# In worker containers
+celery -A app.workers.celery_app worker -l info
 ```
 
 ---
 
-## Worker Sağlığı
+## Enabling or Disabling a Source
 
-Worker tek instance + Beat ile çalışır. Health probe için HTTP endpoint yok — kontrol yolu:
+All source adapters are controlled by environment flags. No code change required.
+
+### Enable a source
 
 ```bash
-# 1. Worker process ayakta mı?
+# Example: enable TCMB EVDS
+railway variables set TCMB_EVDS_ENABLED=true --service worker
+railway variables set TCMB_EVDS_API_KEY=<your-key> --service worker
+railway restart --service worker
+```
+
+Then confirm the adapter is registered:
+
+```bash
+railway logs --service worker -n 100 | grep -i "tcmb"
+# Look for: no "tcmb_evds_api_key_missing" error
+# Look for: "poll_tcmb_evds" task scheduling log on next beat tick
+```
+
+### Disable a source
+
+```bash
+# Example: disable SEC EDGAR
+railway variables set SEC_EDGAR_ENABLED=false --service worker
+railway restart --service worker
+```
+
+Existing rows from that source remain in the DB; they continue to be visible
+via `/v1/filings?source=sec_edgar`. Disabling only stops new ingestion.
+
+---
+
+## Source-Specific Failure Modes
+
+### KAP -- scraper rate-limited
+
+Symptom: `kap_scraper_http_error` log events with status 429 or connection errors.
+
+Mitigation:
+- Increase `KAP_SCRAPER_INTERVAL_SECONDS` (default 30; try 60-120)
+- Check if `KAP_FIXTURE_MODE=true` is accidentally set in production (it would
+  suppress live fetches silently)
+- If rate-limited for extended period: set `KAP_SCRAPING_ENABLED=false` until
+  resolved; existing data remains accessible
+
+### SEC EDGAR -- 429 throttling
+
+The adapter enforces 10 req/s internally (asyncio Lock with time enforcement).
+If SEC still returns 429:
+- Check worker logs for `sec_edgar_rate_limit` events
+- The adapter uses tenacity retry with exponential backoff; transient 429s
+  resolve automatically
+- If persistent: reduce fetch frequency by increasing `refresh_sec_companies`
+  schedule interval (requires code change in `celery_app.py`)
+
+### TCMB EVDS -- revisions overwriting prior data
+
+TCMB revises historical data points after publication. The adapter uses
+`(source, external_id)` upsert, so re-fetching a lookback window silently
+overwrites prior values. This is correct behavior.
+
+If you need to compare pre-revision vs post-revision values, query the
+enrichment history via `kap_enrichments` (creation timestamp preserved).
+
+`TCMB_EVDS_LOOKBACK_DAYS` controls how far back each daily poll reaches. Default
+is 7 days, sufficient to catch monthly/weekly revisions. Increase for longer
+revision windows:
+
+```bash
+railway variables set TCMB_EVDS_LOOKBACK_DAYS=30 --service worker
+```
+
+### TuIK -- placeholder no-op
+
+TuIK adapter always returns an empty list and logs `tuik_adapter_placeholder`
+on each beat tick. This is expected Sprint 3 behavior. If `TUIK_ENABLED=true`,
+the warning will appear in logs every poll cycle; this is noise, not an error.
+
+Disable if the log noise is disruptive:
+
+```bash
+railway variables set TUIK_ENABLED=false --service worker
+railway restart --service worker
+```
+
+---
+
+## Inspecting AI Enrichment Failures
+
+### Find failed rows
+
+```bash
+docker compose exec postgres psql -U finevent -d finevent -c "
+SELECT id, ticker, source, last_error, processing_attempts
+FROM kap_notifications
+WHERE enrichment_status = 'failed'
+ORDER BY fetched_at DESC
+LIMIT 20;
+"
+```
+
+Or via internal status endpoint:
+
+```bash
+curl -H "Authorization: Bearer $INTERNAL_ADMIN_TOKEN" \
+  https://api.finevent.io/internal/status | jq '.data.enrichment_status_counts'
+```
+
+### Manual reprocess
+
+```bash
+# Reprocess a single filing
+docker compose exec api python scripts/reprocess.py --id 12345
+
+# Reprocess all failed rows up to 100
+docker compose exec api python scripts/reprocess.py --status failed --limit 100
+
+# Reprocess failed rows for a specific ticker
+docker compose exec api python scripts/reprocess.py --ticker AKBNK --status failed
+```
+
+The script deletes the enrichment row, resets `enrichment_status` to `pending`,
+and clears `processing_attempts` and `last_error`. The next Beat tick will pick
+it up. `--limit` is capped at 500; run multiple times for larger batches.
+
+### Common failure causes
+
+| `last_error` value | Cause | Fix |
+|---|---|---|
+| `orphan_recovered` | Worker crashed mid-task | No action; auto-recovered |
+| `missing_api_key` | `ANTHROPIC_API_KEY` not set | Set the key, restart worker, reprocess |
+| `ai_parse_error: ...` | AI returned non-conforming JSON | Usually transient; reprocess after backoff |
+| `empty_content` | Filing had no text content | Permanent; investigate scraper |
+| `anthropic_timeout` | Provider timeout exceeded 3 retries | Transient; reprocess |
+
+---
+
+## Worker Health
+
+Worker has no HTTP health endpoint. Check by:
+
+```bash
+# 1. Process alive?
 railway status --service worker
-# RUNNING bekleniyor
+# Expected: RUNNING
 
-# 2. Son enrichment çalıştı mı?
-docker-compose exec postgres psql -U borsadata -d borsadata -c "
+# 2. Recent enrichments?
+docker compose exec postgres psql -U finevent -d finevent -c "
 SELECT enrichment_status, COUNT(*), MAX(fetched_at)
 FROM kap_notifications
 GROUP BY enrichment_status;
 "
 
-# 3. Pending birikmiş mi? (worker durmuş işareti)
-psql ... -c "SELECT COUNT(*) FROM kap_notifications WHERE enrichment_status='pending' AND fetched_at < NOW() - INTERVAL '10 minutes';"
-# >0 ise alarm
+# 3. Pending backlog building up? (worker stuck)
+docker compose exec postgres psql -U finevent -d finevent -c "
+SELECT COUNT(*) FROM kap_notifications
+WHERE enrichment_status = 'pending'
+AND fetched_at < NOW() - INTERVAL '10 minutes';
+"
+# > 0 with no decrease over time = alarm
 ```
 
-Internal snapshot için:
+Use the internal status endpoint for a richer snapshot:
 
 ```bash
 curl -H "Authorization: Bearer $INTERNAL_ADMIN_TOKEN" \
-  https://api.borsadata.io/internal/status
+  https://api.finevent.io/internal/status
 ```
-
-`INTERNAL_ADMIN_TOKEN` set değilse endpoint 404 döner. Yanlış token 401 döner.
-
-### Orphan processing recovery
-
-Celery Beat her 5 dakikada `rescue_orphan_processing` çalıştırır. `processing_started_at` 10 dakikadan eski olan veya legacy olarak timestamp'i boş kalmış `processing` satırlar `pending` durumuna döner, `last_error='orphan_recovered'` yazılır. `processing_attempts` rescue sırasında artmaz.
-
-Manuel tetiklemek gerekirse:
-
-```bash
-docker-compose exec worker celery -A app.workers.celery_app call rescue_orphan_processing \
-  --kwargs='{"timeout_minutes": 10, "limit": 200}'
-```
-
-### Failed satır reprocess
-
-Manuel SQL yerine script kullan:
-
-```bash
-docker-compose exec api python scripts/reprocess.py --id 12345
-docker-compose exec api python scripts/reprocess.py --status failed --limit 100
-docker-compose exec api python scripts/reprocess.py --ticker AKBNK --status failed
-```
-
-Script enrichment satırını siler, notification'ı `pending` yapar, attempt/error alanlarını resetler. Sonraki Beat tick doğal olarak işler.
-`--limit` üst sınırı 500'dür; daha büyük işler için script'i parça parça çalıştır.
-`failed` satırlar otomatik claim edilmez; reprocess script'i terminal hataları bilinçli olarak tekrar kuyruğa almak için tek yoldur.
-
-Sprint 3'te bunu Grafana/Prometheus'a bağlayacağız.
 
 ---
 
-## Redis Down İncident Yanıtı
-
-**Davranış:** Sadece rate limit etkilenir. Auth Postgres üzerinden çalışıyor, usage tracking Postgres'e yazıyor — ikisi de Redis bağımsız.
-
-- **Auth:** etkilenmez (ApiKey lookup Postgres)
-- **Rate limit:** fail-open → swallow + Sentry capture + log warning + request geçer. Kullanıcılar geçici sınırsız istek atabilir; bilinçli karar (CLAUDE.md fail-open + maliyet koruması, hizmet kesintisi değil)
-- **Usage tracking:** etkilenmez (ApiUsage insert Postgres'e)
-
-Sentry'de fail-open path'leri için warning'ler patlar (rate limit handler'da `sentry_sdk.capture_exception(exc)`).
-
-### Adımlar
-
-1. Upstash dashboard'una bak → uptime + connection metrics
-2. Connection count limit yedi mi? Plan upgrade veya `REDIS_MAX_CONNECTIONS` düşür
-3. TLS sorunu mu? `REDIS_URL` `rediss://` ile başlamalı (production validator)
-4. Geçiciyse bekle, Redis dönünce her şey kendi kendine düzelir (cleanup gereksiz)
-5. Uzun sürerse user'a status page üzerinden bildir
-
----
-
-## Postgres Down İncident Yanıtı
-
-**Davranış:** API tamamen patlar, 500 döner. Worker da DB lazım, durur.
-
-- `/v1/health` `degraded` döner, postgres `down`
-- Tüm endpoint'ler 500 `internal_error`
-
-### Adımlar
-
-1. Supabase dashboard'una bak → uptime + connection count
-2. Connection pool exhaustion mı? `pg_stat_activity` count
-3. Disk dolu mu? Supabase usage tab
-4. Geçici degradation → bekle
-5. Uzun süreli (1h+) → kullanıcıya status page bildirimi + RCA hazırla
-
----
-
-## AI Provider Down / Cost Spike İncident
-
-### Anthropic down
-
-- `enrich_notification` task retry exhausted → satır `failed`
-- Worker hayatta, diğer task'leri işlemeye devam eder
-- `OPENAI_API_KEY` set'liyse failover'a düşer → GPT-4o-mini kullanılır
-- API endpoint'leri etkilenmez (stored result'ları okuyor)
-
-Sentry'de `ai_anthropic_failed_falling_over_to_openai` warning sayısı artar.
-
-### Cost spike (günde >$X)
-
-`ai_worker_cost_recorded` log event'larından total günlük cost'u izle:
+## AI Model Swap
 
 ```bash
-railway logs --service worker -n 10000 | \
-  jq -c 'select(.event == "ai_worker_cost_recorded") | .total_cost_usd' | \
-  awk '{sum+=$1} END {print sum}'
-```
-
-Spike varsa:
-- Yeni model'e (daha pahalı) geçiş mi yaptın? → `AI_PRIMARY_MODEL` env var'ı kontrol et
-- Spam notification mı geliyor? KAP scraper anormal hacim üretmiş olabilir
-- Worst case: `ANTHROPIC_API_KEY` bilinçli boş set → tüm enrichment'lar `failed` olur, AI çalışmaz ama API çalışır
-
----
-
-## AI Model Swap (Haiku ↔ Sonnet 4.6)
-
-```bash
-# Production'da Sonnet 4.6'ya geç
+# Switch to Sonnet 4.6 (3.75x more expensive)
 railway variables set AI_PRIMARY_MODEL=claude-sonnet-4-6 --service worker
 railway restart --service worker
 
-# Geri al
+# Revert to Haiku
 railway variables set AI_PRIMARY_MODEL=claude-haiku-4-5-20251001 --service worker
 railway restart --service worker
 ```
 
-Boot validator yanlış model ismini reddeder, prod restart fail eder. Önce `MODEL_PRICING_PER_MTOK` keys'inde olduğunu doğrula.
-
-API service'i de aynı env'i alıyor olmalı (cost hesabı orada hesaplanmıyor ama tutarlılık için).
-
-Sonnet 4.6 maliyet etkisi: ~3.75x daha pahalı (Haiku $0.80/$4 vs Sonnet $3/$15 per MTok).
+Boot validator rejects unknown model identifiers -- a typo will cause the worker
+to fail to start rather than silently using the wrong pricing. Check
+`MODEL_PRICING_PER_MTOK` in `api/app/utils/costs.py` before setting a new model.
 
 ---
 
-## Kill Switch — AI Çağrılarını Tamamen Durdur
+## Kill Switch -- Stop All AI Enrichment
 
-`ANTHROPIC_API_KEY` ve `OPENAI_API_KEY`'i boş set et + worker restart:
+Remove or blank both AI keys and restart the worker:
 
 ```bash
 railway variables set ANTHROPIC_API_KEY="" --service worker
@@ -271,58 +340,165 @@ railway variables set OPENAI_API_KEY="" --service worker
 railway restart --service worker
 ```
 
-Pending notification'lar `failed` olur. Cost durur. API endpoint'leri stored data döndürmeye devam eder.
+Pending rows will be marked `failed`. API endpoints continue to serve stored
+results. Cost stops immediately.
 
-Key'i geri set ettiğinde `failed` satırları reset etmek gerekir:
+To resume, restore the keys, restart, then reprocess failed rows:
 
 ```bash
-docker-compose exec api python scripts/reprocess.py --status failed --limit 500
+docker compose exec api python scripts/reprocess.py --status failed --limit 500
 ```
 
-Sonraki Beat tetiklemesinde yeniden işlenir.
+---
+
+## Redis Down Incident
+
+**Behavior:** Rate limiting is affected. Auth (Postgres) and usage tracking
+(Postgres) continue unaffected.
+
+- Rate limit: fail-open -- swallowed + Sentry capture + warn log + request passes.
+  Temporary unlimited access; accepted tradeoff (cost protection, not revenue gate).
+- Auth: unaffected (ApiKey lookup is Postgres).
+- Usage tracking: unaffected (ApiUsage insert is Postgres).
+
+**Steps:**
+1. Check Upstash dashboard for uptime and connection count.
+2. Connection limit hit? Reduce `REDIS_MAX_CONNECTIONS` or upgrade plan.
+3. TLS issue? `REDIS_URL` must start with `rediss://` in production.
+4. Transient: wait and monitor; rate limiting self-recovers when Redis comes back.
+5. Extended outage (>30 min): post status page update.
+
+---
+
+## Postgres Down Incident
+
+**Behavior:** API returns `500` on all endpoints. Worker stops. `/v1/health`
+returns `{"status": "degraded"}` with `postgres: "down"`.
+
+**Steps:**
+1. Check Supabase dashboard for uptime and connection count.
+2. `pg_stat_activity` count -- connection pool exhaustion?
+3. Disk full? Check Supabase usage tab.
+4. Transient: wait.
+5. Extended outage (>1h): post status page update, prepare RCA.
+
+---
+
+## AI Provider Down
+
+**Anthropic down:**
+- `enrich_notification` retries 3x then marks row `failed`. Worker stays alive.
+- If `OPENAI_API_KEY` is set, falls back to GPT-4o-mini.
+- API endpoints return stored results -- not affected for already-enriched rows.
+- Sentry: `ai_anthropic_failed_falling_over_to_openai` warning count increases.
+
+**Cost spike:**
+
+```bash
+railway logs --service worker -n 10000 | \
+  jq -c 'select(.event == "ai_worker_cost_recorded") | .total_cost_usd' | \
+  awk '{sum+=$1} END {print sum}'
+```
+
+If spike is unexpected:
+- Check `AI_PRIMARY_MODEL` -- was it changed to a pricier model?
+- Check scraper volume -- abnormally high KAP/SEC intake?
+- Worst case: blank `ANTHROPIC_API_KEY` (kill switch above).
+
+---
+
+## Sentry
+
+`SENTRY_DSN` must be set in production. Every uncaught exception goes automatically.
+Manual captures at fail-open paths (rate limit, usage tracking Redis failure).
+
+Dashboard: filter by `tags.environment: production`. `traces_sample_rate=0.1`
+means performance traces are 10% sampled.
+
+---
+
+## Railway Logs
+
+```bash
+railway logs                              # live tail
+railway logs --service api -n 200         # api last 200 lines
+railway logs --service worker -n 200      # worker last 200 lines
+```
+
+Filter with `jq`:
+
+```bash
+# API errors only
+railway logs --service api -n 1000 | jq -c 'select(.level == "error")'
+
+# Worker enrichment cost per run
+railway logs --service worker -n 1000 \
+  | jq -c 'select(.event == "ai_worker_cost_recorded") | {id: .notification_id, cost: .total_cost_usd}'
+
+# TCMB poll results
+railway logs --service worker -n 500 | jq -c 'select(.event | startswith("tcmb"))'
+```
+
+---
+
+## New Migration Deploy
+
+```bash
+# 1. Test locally
+cd api
+DATABASE_URL_SYNC=postgresql+psycopg2://finevent:finevent@localhost:5432/finevent alembic upgrade head
+DATABASE_URL_SYNC=... alembic downgrade -1
+DATABASE_URL_SYNC=... alembic upgrade head
+
+# 2. Push, CI green
+
+# 3. Production
+railway run alembic upgrade head --service api
+```
+
+Long-running migrations (large table alters) should be scheduled during low-traffic
+windows. Read-only mode is not yet implemented (Sprint 4).
 
 ---
 
 ## Initial Backfill
 
-BIST 30 son 6 ay backfill için script:
+BIST 30 last 6 months:
 
 ```bash
-docker-compose exec api python scripts/initial_backfill.py \
-  --from 2025-11-19 \
-  --to 2026-05-19
+docker compose exec api python scripts/initial_backfill.py \
+  --from 2025-11-27 \
+  --to 2026-05-27
 ```
 
-Opsiyonel explicit ticker list:
+With explicit tickers:
 
 ```bash
-docker-compose exec api python scripts/initial_backfill.py \
+docker compose exec api python scripts/initial_backfill.py \
   --tickers AKBNK,GARAN,THYAO \
   --from 2026-05-01 \
-  --to 2026-05-03
+  --to 2026-05-15
 ```
 
-Özellikler:
-- Companies tablosunda `market ILIKE '%BIST 30%'` ile ticker seçer
-- `--tickers` verilirse DB seçimini bypass eder
-- `.kap_backfill_checkpoint.json` ile resumable çalışır
-- 1 req/sec default throttle uygular
-- `kap_id` unique upsert sayesinde idempotent çalışır
+Features: `BIST 30` market filter from companies table, `.kap_backfill_checkpoint.json`
+resume support, 1 req/s default throttle, per-day `try/except` with rollback so a
+single bad slice does not abort the whole run.
 
-Production backfill'i single-call AI deploy edildikten sonra gece çalıştır. Böylece eski 3-call enrichment maliyeti yanmaz.
+Run after single-call AI is confirmed working in production (avoids paying for
+3-call enrichment on historical data).
 
 ---
 
-## Database Backup / Restore
+## Database Backup and Restore
 
-Supabase otomatik daily backup yapıyor (Pro plan). Manuel restore'a ihtiyaç olursa:
+Supabase runs daily automated backups (Pro plan). Manual restore:
 
-1. Supabase dashboard → Database → Backups
-2. Restore point seç
-3. Yeni branch DB'de restore (production'u override etmez)
-4. Test edip OK'se promote
+1. Supabase dashboard -> Database -> Backups
+2. Select restore point
+3. Restore to a branch DB (does not overwrite production)
+4. Test on branch, then promote
 
-Manuel `pg_dump`:
+Manual `pg_dump`:
 
 ```bash
 pg_dump -U postgres -h <supabase-host> -d postgres -F c -f backup.dump
@@ -330,31 +506,14 @@ pg_dump -U postgres -h <supabase-host> -d postgres -F c -f backup.dump
 
 ---
 
-## Yeni Migration Deploy
+## SEC Company Seed (First Deploy)
+
+Before the weekly Beat task runs for the first time, seed the `sec_companies`
+table manually:
 
 ```bash
-# 1. Lokalde test
-cd api
-DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata alembic upgrade head
-DATABASE_URL_SYNC=... alembic downgrade -1   # rollback test
-DATABASE_URL_SYNC=... alembic upgrade head   # tekrar uygula
-
-# 2. CI yeşil
-git push
-
-# 3. Production
-railway run alembic upgrade head --service api
+docker compose exec api python scripts/seed_sec_companies.py
 ```
 
-Migration süresi uzunsa (büyük table alter), maintenance window aç + read-only mode'a geç (henüz read-only mode yok, Sprint 4).
-
----
-
-## Bilinen Konfig Tuzakları
-
-1. **`APP_ENV=production` ama `REDIS_URL=redis://`** → boot fail (validator). Lokal config'i prod'a yanlışlıkla taşırsan.
-2. **`AI_PRIMARY_MODEL` typo** → boot fail (validator). Pricing tablosunda olmayan model.
-3. **`DATABASE_URL`'de `+asyncpg` yok** → SQLAlchemy sync driver dener → asyncio loop hatası
-4. **`CORS_ALLOWED_ORIGINS=*`** → CORS preflight her domain'e izin verir; production'da yasak (manuel discipline, validator yok)
-5. **`DEBUG=true` production'da** → log volume patlar, performance trace artar
-6. **Webhook secret değişti ama env güncellenmedi** → Stripe signature verification fail, signup flow durur (Sprint 2 sonrası riski)
+This downloads `company_tickers.json` from SEC and populates the table. The
+weekly `refresh_sec_companies` Beat task keeps it current thereafter.

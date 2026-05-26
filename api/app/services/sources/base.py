@@ -123,7 +123,7 @@ class SourceAdapter(ABC):
                     source=filing.source,
                     external_id=filing.external_id,
                     error_type=type(exc).__name__,
-                    error=str(exc)[:200],  # truncate long messages
+                    error_message=str(exc)[:200],  # truncate; avoids leaking HTML/URLs
                 )
 
         duration_ms = int((time.monotonic() - start) * 1000)
