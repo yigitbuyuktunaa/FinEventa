@@ -1,245 +1,404 @@
 # Architecture
 
-> Sprint 1 sonu mimari snapshot'ı. Sistem değişince bu dosya da güncellenecek.
+> Updated Sprint 3. Covers multi-source ingest pattern, adapter inventory,
+> Celery beat schedule, AI enrichment flow, and DB schema notes.
 
 ---
 
-## Yüksek Seviye
+## High Level
 
-İki Python süreci, iki state-ful servis, üç dış bağımlılık:
+Three data planes, one API surface:
 
 ```
-┌─────────────────┐     ┌──────────────────┐
-│  kap.org.tr     │     │  Anthropic API   │
-│  (HTML poll)    │     │  Claude Haiku /  │
-└────────┬────────┘     │  Sonnet 4.6      │
-         │              └────────▲─────────┘
-         │ (interval=30s)        │
-         │                       │ (AI calls)
-         ▼                       │
-┌─────────────────┐     ┌────────┴─────────┐
-│ Scraper Worker  │     │  AI Worker       │
-│ (asyncio loop)  │     │  (Celery + Beat) │
-└────────┬────────┘     └────────┬─────────┘
-         │ upsert                │ enrich
-         ▼                       ▼
-    ┌────────────────────────────────┐
-    │  PostgreSQL 16                 │
-    │  - companies                   │
-    │  - kap_notifications           │
-    │  - kap_enrichments             │
-    │  - users / api_keys            │
-    │  - subscriptions               │
-    │  - api_usage                   │
-    └────────────────┬───────────────┘
-                     │
-                     ▼
-              ┌──────────────┐         ┌─────────────────┐
-              │   FastAPI    │ <─────> │  Redis 7        │
-              │   (uvicorn)  │         │  - rate limit   │
-              └──────┬───────┘         │    sliding ZSET │
-                     │                  │  - app cache    │
-                     │                  │    (Sprint 3+)  │
-                     │                  └─────────────────┘
-                     ▼
-              ┌──────────────┐
-              │  HTTP client │
-              │  (kullanıcı) │
-              └──────────────┘
+  External sources
+  ┌─────────────┐  ┌──────────────────┐  ┌─────────────────┐
+  │  kap.org.tr │  │  SEC EDGAR       │  │  TCMB EVDS      │
+  │  HTML poll  │  │  Atom feed + API │  │  REST API       │
+  └──────┬──────┘  └────────┬─────────┘  └────────┬────────┘
+         │                  │                      │
+         +------------------+----------------------+
+                            |
+                   Source Adapters (SourceAdapter ABC)
+                      app/services/sources/
+                            |
+                   Source Registry (env-driven)
+                   get_registry() -- per-worker-iteration
+                            |
+                   Celery Worker + Beat
+                   (asyncio per-adapter, at-least-once delivery)
+                            |
+                      PostgreSQL 16
+                    kap_notifications (all sources)
+                    kap_enrichments
+                    sec_companies
+                    users / api_keys / api_usage
+                            |
+               AI Enricher (Anthropic Claude Haiku 4.5)
+               source-aware prompt routing
+               enrich_<source>_v1.txt per source
+                            |
+                      FastAPI (uvicorn)
+                   /v1/filings   /v1/kap/notifications
+                            |
+                        HTTP clients
+                   (API key auth + rate limit)
 
-         ┌────────────────────────┐
-         │  Sentry (errors)       │  ← her uncaught + fail-open warn
-         │  Railway logs (stdout) │
-         └────────────────────────┘
+  Redis 7
+  - Rate limit sliding ZSET
+  - Celery broker + result backend
+
+  Anthropic API
+  - Single-call structured enrichment
+  - GPT-4o-mini failover (if OPENAI_API_KEY set)
 ```
 
-İki process aynı `app/` paketini içerir; ayrım `Dockerfile.api` vs `Dockerfile.worker` ile CMD üzerinden yapılır.
+Worker and API are separate processes sharing the same `app/` package.
+Separation is by `Dockerfile.api` vs `Dockerfile.worker` CMD.
 
 ---
 
-## Process Envanteri
+## Process Inventory
 
-| Process | Image | CMD | Sayı |
+| Process | Image | CMD | Count |
 |---|---|---|---|
-| API | `Dockerfile.api` | `uvicorn app.main:app --host 0.0.0.0 --port 8000` | 1 (Railway service `api`) |
-| Worker | `Dockerfile.worker` | `celery -A app.workers.celery_app worker -B -l info` | 1 (Railway service `worker`) |
+| API | `Dockerfile.api` | `uvicorn app.main:app --host 0.0.0.0 --port 8000` | 1 |
+| Worker | `Dockerfile.worker` | `celery -A app.workers.celery_app worker -B -l info` | 1 |
 
-Worker tek instance, `worker_prefetch_multiplier=1`. Bu deliberately — paralel AI çağrılarının token bütçesini yememesi ve queue starvation'ı önlemek için. Volume artarsa worker'ı scale etmek yerine önce queue'lar bölünmeli (özetleme ayrı queue, sentiment ayrı queue vb.).
+Worker runs Beat in the same process (`-B`). For multi-worker scale-out, Beat
+must be moved to a dedicated process to avoid duplicate scheduled task fires.
 
-`-B` flag'i Celery Beat'i aynı process'te tutar. Tek instance için sorun değil; çoklu worker'a geçilirse Beat'i ayrı process'e taşımak gerekecek (yoksa scheduled task duplicate çıkar).
+`worker_prefetch_multiplier=1` is deliberate -- AI tasks hold provider connections
+for 5-10s; hoarding queued tasks starves other workers.
 
 ---
 
-## Request Lifecycle (API tarafı)
+## Multi-Source Ingest Pattern
+
+### SourceAdapter ABC
+
+Every source implements `SourceAdapter` (defined in
+`api/app/services/sources/base.py`):
+
+```python
+class SourceAdapter(ABC):
+    name: ClassVar[str]          # registry key: 'kap', 'sec_edgar', etc.
+
+    @abstractmethod
+    async def fetch_latest(self, limit: int = 50) -> list[ParsedFiling]: ...
+
+    async def persist_batch(
+        self,
+        filings: list[ParsedFiling],
+        repo: KapNotificationRepository,
+    ) -> SourcePersistResult: ...  # concrete; all adapters share this path
+```
+
+`fetch_latest()` returns `ParsedFiling` objects. It must not persist. The base
+class `persist_batch()` handles upsert via `(source, external_id)` dedup.
+
+### ParsedFiling Dataclass
+
+```python
+@dataclass(frozen=True)
+class ParsedFiling:
+    source: str          # 'kap' | 'sec_edgar' | 'tcmb_evds' | 'tuik'
+    external_id: str     # unique within source; upsert dedup key
+    ticker: str | None
+    subject: str | None
+    content: str | None
+    raw_html: str | None
+    published_at: datetime   # must be timezone-aware (enforced in __post_init__)
+    filing_type: str | None  # source-specific: '8-K', 'macro_indicator', etc.
+    pdf_urls: list[str]
+```
+
+`published_at` rejects naive datetimes at construction time, eliminating the
+Sprint 1/Sprint 2 TIMESTAMPTZ timezone drift class of bugs.
+
+### Source Registry
+
+`get_registry()` in `api/app/services/sources/registry.py` builds a fresh
+`SourceRegistry` from `Settings` on each worker iteration. It is not cached
+because tests change env config and a global cache would leak state.
+
+Adapter enable logic (in priority order):
+
+1. `KAP_SCRAPING_ENABLED=true` enables KapAdapter.
+2. `KAP_FIXTURE_MODE=true` auto-enables KapAdapter even if `KAP_SCRAPING_ENABLED=false`
+   (test/CI backward compat), with a visible warning log.
+3. `SEC_EDGAR_ENABLED=true` requires `SEC_USER_AGENT` to be non-empty. If missing,
+   the adapter is skipped with an error log (not a crash).
+4. `TCMB_EVDS_ENABLED=true` requires `TCMB_EVDS_API_KEY`. Same skip-with-log behavior.
+5. `TUIK_ENABLED=true` registers TuikAdapter. It always returns an empty list
+   (Sprint 4 placeholder).
+
+---
+
+## Adapter Inventory
+
+### KAP
+
+- **File:** `api/app/services/sources/kap.py`
+- **HTTP pattern:** httpx GET to `kap.org.tr`, BeautifulSoup HTML parse
+- **Rate limit strategy:** 30s polling interval (`KAP_SCRAPER_INTERVAL_SECONDS`)
+- **Fixture mode:** `KAP_FIXTURE_MODE=true` reads from `tests/fixtures/`
+- **external_id shape:** KAP bildirim ID, e.g. `"1234567"`
+- **Notes:** `KAP_SCRAPING_ENABLED` defaults to `false`. MKK commercial licensing
+  required for production use.
+
+### SEC EDGAR
+
+- **File:** `api/app/services/sources/sec_edgar.py`
+- **HTTP pattern:** two endpoints -- `company_tickers.json` (weekly seed) and
+  the current 8-K atom feed (`/cgi-bin/browse-edgar?action=getcurrent&type=8-K&output=atom`)
+- **Rate limit strategy:** 10 req/s real-time pacer (asyncio Lock + min_interval).
+  A semaphore alone is a concurrency limit, not a rate limit.
+- **Fixture mode:** `fixture_dir/sec_edgar/` with saved atom feed + index JSON
+- **external_id shape:** SEC accession number in canonical format
+  `{10-digit-CIK}-{2-digit-year}-{6-digit-seq}`, e.g. `"0000320193-26-000123"`
+- **source_url:** computed from accession number to EDGAR archive index page
+
+### TCMB EVDS
+
+- **File:** `api/app/services/sources/tcmb_evds.py`
+- **HTTP pattern:** REST API at `evds2.tcmb.gov.tr/service/evds` with per-series
+  requests. Four series fetched:
+
+  | Series code | Frequency | event_subtype |
+  |---|---|---|
+  | `TP.FG.J0` | Monthly | `inflation_release` |
+  | `TP.PY.P01.W` | Weekly | `policy_rate_decision` |
+  | `TP.DK.USD.S.YTL` | Daily | `usd_try_rate` |
+  | `TP.AB.A1` | Weekly | `fx_reserves` |
+
+- **Rate limit strategy:** tenacity retry with exponential backoff (3 attempts);
+  unofficial limit assumed ~1 req/s
+- **Date format:** TCMB API requires `dd-mm-yyyy` (not ISO). Adapter handles
+  conversion internally.
+- **Fixture mode:** `fixture_dir/tcmb_evds/` with saved API response JSON
+- **external_id shape:** `{series_code}_{date}`, e.g. `"TP.FG.J0_2026-04-30"`
+- **Revision behavior:** upsert on `(source, external_id)` -- TCMB revises
+  prior data points; re-fetching a lookback window overwrites stale values.
+- **Lookback window:** `TCMB_EVDS_LOOKBACK_DAYS` (default 7). Extended lookback
+  catches revisions for monthly/weekly series.
+
+### TuIK
+
+- **File:** `api/app/services/sources/tuik.py`
+- **HTTP pattern:** none (Sprint 3 placeholder)
+- **external_id shape:** not yet defined
+- **Behavior:** `fetch_latest()` returns `[]` and logs a warning. Registered in
+  the registry when `TUIK_ENABLED=true` but produces no data.
+- **Sprint 4:** real TuIK open-data API integration.
+
+---
+
+## Celery Beat Schedule
+
+All timestamps are UTC. The worker clock is `timezone="UTC"` with `enable_utc=True`.
+Where human-readable local times matter, the Istanbul offset (UTC+3, no DST since
+2016) is noted as an inline comment in `app/workers/celery_app.py`.
+
+| Task | Schedule | Cadence | Purpose |
+|---|---|---|---|
+| `enqueue_pending_enrichments` | every 60s | Continuous | Claims up to 50 pending rows, dispatches `enrich_notification` tasks |
+| `rescue_orphan_processing` | every 300s | Every 5 min | Returns stale `processing` rows (>10 min) to `pending` |
+| `refresh_sec_companies` | Sunday 04:00 UTC | Weekly | Refreshes SEC ticker/CIK mapping from `company_tickers.json` |
+| `poll_tcmb_evds` | 06:00 UTC | Daily | Fetches TCMB EVDS series (09:00 Istanbul = 06:00 UTC) |
+
+Beat runs in the same Celery worker process via the `-B` flag. For production
+deployments with multiple workers, separate Beat into a dedicated process.
+
+---
+
+## Request Lifecycle (API)
 
 ```
 HTTP request
-  │
-  ▼
-┌─────────────────────┐
-│ CORSMiddleware      │  ── origin allow-list (development hariç wildcard yasak)
-└─────────┬───────────┘
-          │
-┌─────────▼───────────┐
-│ UsageTrackingMW     │  ── start clock
-│ (dispatch entry)    │     auth henüz çalışmadı, ctx == None
-└─────────┬───────────┘
-          │ call_next
-          ▼
-┌─────────────────────┐
-│ Route resolution    │  ── FastAPI router match
-└─────────┬───────────┘
-          │
-┌─────────▼───────────┐
-│ Depends chain:      │
-│   require_api_key   │  ── Bearer header parse → key_prefix lookup → bcrypt compare
-│   ↓                 │     ApiKey.last_used_at sync, AuthContext bind to request.state
-│   require_rate_     │
-│   limit             │  ── Redis Lua: per-minute + per-month sliding ZSET atomic check
-│                     │     X-RateLimit-* headers + (denied ise) Retry-After eklenir
-└─────────┬───────────┘
-          │
-┌─────────▼───────────┐
-│ Route handler       │  ── repository çağrısı, response build
-└─────────┬───────────┘
-          │ response
-          ▼
-┌─────────────────────┐
-│ UsageTrackingMW     │  ── stop clock, ctx varsa ApiUsage.record() (fail-open)
-│ (dispatch exit)     │     Sentry capture on exception, request akışı bloklanmaz
-└─────────┬───────────┘
-          │
-          ▼
-        Client
+  |
+CORSMiddleware        -- origin allow-list
+  |
+UsageTrackingMW       -- start clock (auth not yet resolved)
+  |
+Route resolution      -- FastAPI router match
+  |
+require_api_key       -- Bearer header parse, bcrypt compare, AuthContext bind
+  |
+require_rate_limit    -- Redis Lua atomic sliding ZSET (per-minute + per-month)
+  |
+Route handler         -- repository call, response build
+  |
+UsageTrackingMW       -- stop clock, write ApiUsage (fail-open)
+  |
+Client
 ```
 
-Önemli davranışlar:
-
-- **Auth fail** → `InvalidAPIKey` → global handler → 401 envelope. UsageTrackingMiddleware `ctx is None` görür, kayıt atmaz (sadece authenticated istekler sayılır).
-- **Rate limit denied** → `RateLimitExceeded` → handler 429 envelope + `Retry-After` header + `X-RateLimit-*` header'lar.
-- **Redis down** → rate limit fail-open (allow + log + Sentry capture). Auth devre dışı kalmaz, sadece rate enforcement geçici olarak yumuşar.
-- **Usage write fail** → swallow + warn + Sentry. Kullanıcının request'i etkilenmez.
+Key behaviors:
+- Auth fail: `401 invalid_api_key`. Usage not recorded (only authenticated requests count).
+- Rate limit denied: `429 rate_limit_exceeded` + `Retry-After` + `X-RateLimit-*` headers.
+- Redis down: rate limit fail-open (allow + log + Sentry capture). Auth unaffected.
+- Usage write fail: swallowed + Sentry warn. Request unaffected.
 
 ---
 
 ## Worker Lifecycle
 
-### Scraper Worker
-
 ```
-while True:
-    notifications = await scrape_recent()        # httpx + BeautifulSoup
-    for n in notifications:
-        await upsert(n)                          # ON CONFLICT DO NOTHING for enrichment_status
-    await asyncio.sleep(KAP_SCRAPER_INTERVAL_SECONDS)  # default 30
-```
-
-- Idempotent: `kap_id` UNIQUE; aynı bildirim ikinci kez yazılırsa enrichment_status korunur (AI progress sıfırlanmaz)
-- Fixture mode: `KAP_FIXTURE_MODE=1` env var ile `tests/fixtures/` dizininden okur, KAP'a hiç gitmez (CI ve unit testler için)
-
-### AI Worker
-
-Üç task var:
-
-1. **`enqueue_pending_enrichments`** — Celery Beat tarafından periyodik tetiklenir, `pending` satırları `processing` claim eder, her biri için `enrich_notification.delay()` dispatch eder. `failed` satırlar terminaldir ve yalnızca reprocess script'i ile tekrar `pending` yapılır.
-2. **`enrich_notification`** — Tek bildirim için `enrich_v1` structured JSON çağrısı yapar; idempotent guard önce `KapEnrichment.get_by_notification_id` çeker, varsa skip
-3. **`rescue_orphan_processing`** — 5 dakikada bir stale `processing` satırları `pending` durumuna döndürür
-
-```
-                    Beat (cron)
-                       │
-                       ▼
-        enqueue_pending_enrichments(limit=50)
-          │ claim 50 pending row → status='processing'
-          │ processing_started_at=now()
-          │ processing_attempts += 1
-          │ for each: enrich_notification.delay(id)
-          ▼
-         ────────────────────────────────────
-        │   enrich_notification(id)          │
-        │   1. idempotency check             │
-        │   2. fetch notification            │
-        │   3. mark 'processing'             │
-        │   4. single AI enrich_v1 call      │
-        │      with retry + failover         │
-        │   5. on success: write enrichment, │
-        │      mark 'done'                   │
-        │   6. on retry-exhausted: 'failed'  │
-         ────────────────────────────────────
+Celery Beat
+  |
+  +-- enqueue_pending_enrichments(limit=50)
+  |     |
+  |     +-- claim 50 pending rows -> status='processing'
+  |     +-- for each: enrich_notification.delay(id)
+  |
+  +-- enrich_notification(id)
+  |     1. idempotency check (skip if already done)
+  |     2. fetch notification from DB
+  |     3. single AI enrich call (source-aware prompt)
+  |     4. on success: write KapEnrichment, mark 'done'
+  |     5. on retry-exhausted: mark 'failed'
+  |
+  +-- rescue_orphan_processing
+        - finds processing rows older than 10 min
+        - resets to 'pending', last_error='orphan_recovered'
 ```
 
-Hata senaryoları:
-
-- `MissingAPIKeyError` (ANTHROPIC_API_KEY boş) → status `failed` + no retry. Worker hayatta kalır.
-- Anthropic timeout veya 5xx → retry up to 3, exponential backoff. Tüm retry tükenirse `failed`.
-- Empty content/subject → status `failed`. Para harcamayız.
-- Idempotency: aynı `enrich_notification.delay(id)` ikinci kez tetiklenirse adım 1 skip eder.
-- Worker crash: satır `processing` kalırsa `rescue_orphan_processing` 10 dakika sonra `pending` yapar, `last_error='orphan_recovered'` yazar.
-
-`enrichment_status` durum diyagramı:
+Enrichment status state machine:
 
 ```
-   pending ──[worker claim]──> processing ──[ok]──> done
-       │                            │
-       │                            ├──[max retry]──> failed
-       │                            └──[orphan timeout]──> pending
-       │
-       └──[scraper re-scrape]──> pending   (status korunur; "processing"u sıfırlamaz çünkü
-                                            ON CONFLICT update set'inde enrichment_status yok)
+   pending --[worker claim]--> processing --[ok]--> done
+       |                            |
+       |                            +--[max retry]--> failed
+       |                            +--[orphan timeout]--> pending
+       |
+       +--[scraper re-scrape]--> pending  (ON CONFLICT does not touch enrichment_status)
 ```
 
-`/v1/kap/notifications/{id}/{summary,sentiment,classify}` endpoint'leri bu durum makinasını **4-state** olarak HTTP'ye yansıtır:
+---
 
-| DB durumu | enrichment? | HTTP |
+## AI Enrichment Flow
+
+### Source-Aware Prompt Routing
+
+The `AIEnricher` selects a prompt based on the filing's `source` field:
+
+| Source | Prompt file |
+|---|---|
+| `kap` | `api/app/prompts/enrich_kap_v1.txt` |
+| `sec_edgar` | `api/app/prompts/enrich_sec_edgar_v1.txt` |
+| `tcmb_evds` | `api/app/prompts/enrich_tcmb_v1.txt` |
+| `tuik` | `api/app/prompts/enrich_tuik_v1.txt` |
+| (unknown/fallback) | `api/app/prompts/enrich_generic_v1.txt` |
+
+The prompt receives `source`, `filing_type`, and `content`. The AI returns a
+structured JSON object validated by `AIEnrichmentOutput` (Pydantic, `extra="forbid"`).
+
+### KapCategory Taxonomy (9 values)
+
+```
+announcement       generic corporate disclosure
+dividend           cash/stock dividend
+corporate_action   AGM, EGM, buyback, capital increase, management change
+financial_report   quarterly/annual results, financial statements
+material_event     unexpected material event (bankruptcy included)
+regulatory         SPK/SEC penalty, regulatory action, regulation_fd
+merger_acquisition M&A announcement, tender offer, acquisition
+macro_data         country-level economic data (TCMB, TuIK)
+other              uncategorizable
+```
+
+Defined in `api/app/schemas/ai.py` as `KapCategory` Literal.
+
+### EventSubtype Taxonomy (18 values)
+
+Fine-grain classification nested under category. `null` when not applicable.
+
+Corporate action subtypes: `agm_egm`, `share_buyback`, `capital_increase`,
+`management_change`, `related_party_transaction`, `executive_departure`.
+
+Material/regulatory subtypes: `bankruptcy`, `litigation`, `regulation_fd`,
+`spk_penalty`.
+
+M&A subtypes: `merger_announcement`, `tender_offer`.
+
+Macro subtypes: `inflation_release`, `policy_rate_decision`, `fx_reserves`,
+`usd_try_rate`, `employment_report`, `production_index`.
+
+Defined in `api/app/schemas/ai.py` as `EventSubtype` Literal. AI responses with
+values outside this set raise `AIParseError`, which triggers a worker retry
+rather than silently persisting bad data.
+
+### 4-State Enrichment Semantics
+
+`/v1/filings/{id}/summary`, `/sentiment`, `/classify` (and their KAP namespace
+equivalents) reflect the enrichment state machine as HTTP:
+
+| DB status | HTTP | Response |
 |---|---|---|
-| `done` | var | 200 + enrichment payload |
-| `pending` veya `processing` | yok | 202 + `EnrichmentPendingResponseSchema` |
-| `failed` | yok | 502 + `UpstreamError` |
-| (id yok) | — | 404 + `NotFoundError` |
+| `done` | 200 | Enrichment payload |
+| `pending` or `processing` | 202 | `EnrichmentPendingResponseSchema` + `Retry-After: 30` |
+| `failed` | 502 | `error.code = "upstream_error"` |
+| (id not found) | 404 | `error.code = "not_found"` |
 
 ---
 
-## Data Flow: KAP → User
+## DB Schema Notes
 
+### Migration History
+
+| Revision | Contents |
+|---|---|
+| `001_initial_schema` | Company, KapNotification, KapEnrichment |
+| `002_auth_foundation` | User, ApiKey, Subscription, ApiUsage |
+| `003_hardening_columns` | processing_started_at, processing_attempts, last_error, token/latency/confidence columns |
+| `004_category_taxonomy` | Category v1 English enum + CHECK constraint |
+| `005_multi_source` | source, filing_type, external_id columns; category v2 (9 values); event_subtype; sec_companies table |
+
+### Multi-Source Columns (Migration 005)
+
+`kap_notifications` gained three columns in migration 005:
+
+- `source VARCHAR(20) NOT NULL DEFAULT 'kap'` -- CHECK constraint enforces
+  `('kap', 'sec_edgar', 'tcmb_evds', 'tuik')`
+- `filing_type VARCHAR(50)` -- source-specific free text (`'8-K'`,
+  `'macro_indicator'`, etc.)
+- `external_id VARCHAR(100) NOT NULL` -- unique within source; replaces
+  `kap_id` as the dedup key for non-KAP rows
+
+`kap_id` is preserved and remains nullable. Existing KAP rows retain their
+`kap_id` value; `external_id` is back-filled from `COALESCE(kap_id, id::text)`.
+
+### Unique Index
+
+```sql
+CREATE UNIQUE INDEX uq_filings_source_external ON kap_notifications(source, external_id);
 ```
-1. Scraper: KAP HTML → KapNotification (raw_html + content + subject, status='pending')
-2. Worker:  single AI call → KapEnrichment (summary_tr, summary_en, sentiment, category, importance, confidence, tokens, cost)
-            + KapNotification.enrichment_status='done'
-3. API:     GET /v1/kap/notifications        → list response (without raw_html)
-            GET /v1/kap/notifications/{id}   → notification + enrichment join
-            GET /v1/kap/.../summary          → enrichment.summary_tr + summary_en
-```
 
-**`raw_html` API'de hiçbir zaman expose edilmez** — sadece DB'de saklanır (re-parse için). Bu bilinçli bir karar: kullanıcıya HTML değil, parsed text + AI çıktı sunuyoruz.
+All upserts use this index. A single ticker+source can have many filings; the
+old `kap_notifications_kap_id_key` unique constraint was dropped.
 
-### Category taxonomy
+### sec_companies Table
 
-Sprint 2 itibariyle enrichment category serbest string değil, DB CHECK constraint ile korunan İngilizce enum'dur:
-
-`announcement`, `dividend`, `agm_egm`, `management_change`, `capital_increase`, `financial_report`, `material_event`, `share_buyback`, `related_party`, `regulatory`, `other`.
-
-Legacy TR/serbest değerler migration ile bu enum'a map edilir; bilinmeyenler `other` olur. AI response Pydantic `AIEnrichmentOutput` ile validate edilir, enum dışı değer `AIParseError` üretir.
+Seeded weekly from SEC `company_tickers.json`. Columns: `cik`, `ticker`, `name`,
+`exchange` (nullable), `sic_code` (nullable), `last_synced_at`.
+`SecEdgarAdapter` joins this table to resolve CIK -> ticker at parse time.
 
 ---
 
-## Auth + Rate Limit Detayı
+## Auth and Rate Limit
 
 ### Auth
 
-`Authorization: Bearer bdt_live_<rest>` header zorunlu (public health endpoint hariç).
+`Authorization: Bearer bdt_live_<rest>` required on all endpoints except
+`GET /v1/health`.
 
-```
-Header parse → key_prefix (ilk 16 char) → ApiKey.get_by_prefix
-  → bcrypt.checkpw(plain, hash)
-  → AuthContext(api_key_id, user_id, tier) bind to request.state.auth
-  → ApiKey.last_used_at = now (best-effort, fail swallowed)
-```
-
-Plaintext key DB'de **asla** saklanmaz. Sadece bcrypt hash + 16-char prefix (fast lookup için).
+Lookup: key prefix (first 16 chars) -> DB row -> bcrypt compare. Plaintext key
+never stored. `AuthContext` (frozen dataclass) bound to `request.state.auth`.
 
 ### Rate Limit
 
-Tier başına iki sliding window, Redis ZSET üzerinden:
+Tier-aware sliding window via Redis ZSET. A single monolithic Lua script checks
+both per-minute and per-month windows atomically.
 
 | Tier | Per minute | Per month (rolling 30d) |
 |---|---|---|
@@ -249,62 +408,52 @@ Tier başına iki sliding window, Redis ZSET üzerinden:
 | `pro` | 1,000 | 1,000,000 |
 | `enterprise` | unlimited | unlimited |
 
-Her request için tek monolitik Lua script atomic olarak hem dakika hem ay window'unu kontrol eder. Bu eliminates "minute pass ama month fail" yarış durumunu — eskiden ZADD yapıp sonra rollback gerekirdi, şimdi commit yalnızca her iki window geçtiğinde olur.
-
-Tier `RATE_LIMITS` dict'inde olmayan key (eski/bozuk tier değeri) → free'ye fallback, silent bypass yok.
-
-**Redis down:** `RedisError` swallow + Sentry capture + log warning + allow request. Fail-open kararının nedeni: rate limit ürünün satılabilirliği değil maliyet koruması. Redis 30 saniye düşerse müşteri ekstra bedava istek yapar, ama API hizmet veremez olmaz. (Auth ve usage tracking de fail-open.)
-
----
-
-## Cache (Sprint 3+)
-
-Redis'te `rl:*` key'leri haricinde **henüz application cache yok**. KAP notification listesi sık çağrılırsa 60s TTL cache eklenecek, ama Sprint 1'de erken optimizasyon yapılmadı.
-
----
-
-## Migration Stratejisi
-
-| Revision | Tarih | İçerik |
-|---|---|---|
-| `001_initial_schema` | 2026-05-12 | Company, KapNotification, KapEnrichment |
-| `002_auth_foundation` | 2026-05-14 | User, ApiKey, Subscription, ApiUsage |
-
-Alembic sync DSN üzerinden çalışır (psycopg2). `env.py` `DATABASE_URL_SYNC` yoksa `DATABASE_URL`'deki asyncpg prefix'ini psycopg2'ye otomatik çevirir.
-
-Migration'lar production deploy sırasında `alembic upgrade head` ile uygulanır. Rollback `alembic downgrade -1`; ancak data migration'lar geri alınamayabileceği için pratikte yeni bir fix-forward migration tercih ediliyor.
+Redis down: fail-open (allow + Sentry capture + warn log). Rate limit is a
+cost protection mechanism, not a revenue-critical gate.
 
 ---
 
 ## Observability
 
-| Sinyal | Nereye | Kullanım |
+| Signal | Destination | Use |
 |---|---|---|
-| Structured log (JSON) | stdout → Railway logs | grep, basit analytics |
-| Sentry | hosted | uncaught exception + manuel `capture_exception` (rate limit/usage fail-open path'larda) |
-| `/v1/health` | HTTP probe | Railway healthcheck + dış uptime monitor |
-| `/v1/usage` | kullanıcı | per-key günlük kullanım + endpoint breakdown |
-| `ai_worker_cost_recorded` log event | stdout | her enrichment'in token + USD maliyeti |
-
-Cost dashboard (Grafana/Notion) henüz yok, log üzerinden ad-hoc çıkarılıyor. Sprint 3'te otomatize edilecek.
+| Structured JSON logs (structlog) | stdout -> Railway logs | Grep, filtering |
+| Sentry | Hosted | Uncaught exceptions + fail-open path captures |
+| `GET /v1/health` | HTTP probe | Railway healthcheck + uptime monitor |
+| `GET /internal/status` | Internal token | Pipeline status snapshot |
+| `ai_worker_cost_recorded` log event | stdout | Per-enrichment token + USD cost |
 
 ---
 
-## Bilinen Mimari Kısıtlar
+## Known Architectural Constraints
 
-1. **Worker tek instance.** Beat ile çalıştığı için scale-out yapamayız (beat duplicate olur). 100K bildirim/gün üstüne çıkarsa Beat'i ayır + worker'ları çoğalt.
-2. **Application cache yok.** Hot endpoint'ler (companies list, KAP recent) DB'ye her seferinde gidiyor. Sprint 3'te 60s TTL Redis cache eklenecek.
-3. **WebSocket yok.** Real-time stream Sprint 3 hedefi. Şu an kullanıcı `since` query param ile poll etmek zorunda.
-4. **`/openapi.json` prod'da kapalı.** `docs_url`/`redoc_url` koşullu — public docs Mintlify üzerinden gelecek, OpenAPI'yi prod'da export etmek için ayrı bir route veya CI step gerek.
-5. **Cursor pagination yok.** Backfill sonrası büyük historical query'lerde offset yeterli kalmayabilir. Sprint 3'te cursor endpoint'ler değerlendirilecek.
+1. **Worker single instance.** Beat in same process means no horizontal scale.
+   Separate Beat first, then scale workers.
+2. **No application cache.** Hot endpoints hit DB on every request. 60s Redis
+   TTL planned for Sprint 4.
+3. **No WebSocket.** Real-time stream deferred to Sprint 4.
+4. **`/openapi.json` closed in production.** Conditional on `APP_ENV`. Public
+   docs will use Mintlify + OpenAPI export in Sprint 4.
+5. **Offset-only pagination.** Cursor pagination deferred to Sprint 4 for large
+   historical queries.
 
 ---
 
-## Referanslar
+## Sprint 4 Roadmap (Planned)
 
-- [`api/app/main.py`](../api/app/main.py) — app factory
-- [`api/app/db/models.py`](../api/app/db/models.py) — SQLAlchemy modeller
-- [`api/app/middleware/`](../api/app/middleware/) — auth, rate_limit, usage_tracking, error_handler
-- [`api/app/workers/ai_worker.py`](../api/app/workers/ai_worker.py) — AI enrichment task
-- [`api/app/services/kap_scraper.py`](../api/app/services/kap_scraper.py) — KAP fetch
-- [`CLAUDE.md`](../CLAUDE.md) — kod stil ve mimari kurallar
+Sprint 4 will add the TuIK real HTTP implementation, a developer dashboard
+(webhook subscriptions, usage graphs), and a webhook delivery worker. The
+`/v1/filings` schema and source registry contract are stable; TuIK simply
+plugs in as a fifth adapter. No breaking API changes planned.
+
+---
+
+## References
+
+- [`api/app/main.py`](../api/app/main.py) -- app factory
+- [`api/app/db/models.py`](../api/app/db/models.py) -- SQLAlchemy models
+- [`api/app/services/sources/`](../api/app/services/sources/) -- adapter implementations
+- [`api/app/workers/celery_app.py`](../api/app/workers/celery_app.py) -- beat schedule
+- [`api/app/workers/ai_worker.py`](../api/app/workers/ai_worker.py) -- enrichment task
+- [`api/app/schemas/ai.py`](../api/app/schemas/ai.py) -- KapCategory + EventSubtype Literals
+- [`CLAUDE.md`](../CLAUDE.md) -- code style and architecture rules

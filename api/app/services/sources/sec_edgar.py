@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import httpx
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from app.db.models import SecCompany
 from app.db.repositories.sec_companies import SecCompanyRepository
@@ -59,6 +60,46 @@ _HTML_TAG_RE: re.Pattern[str] = re.compile(r"<[^>]+>")
 # Accession number canonical format: {10-digit-CIK}-{2-digit-year}-{6-digit-seq}
 # e.g. "0000320193-26-000123"
 _ACCESSION_RE: re.Pattern[str] = re.compile(r"^\d{10}-\d{2}-\d{6}$")
+
+# Max attempts for the tenacity retry on transient HTTP errors (429, 5xx, transport).
+_MAX_RETRY_ATTEMPTS: int = 3
+
+
+# ---------------------------------------------------------------------------
+# Tenacity-retried HTTP fetch (module-level so tenacity can wrap it correctly)
+# ---------------------------------------------------------------------------
+
+
+@retry(
+    stop=stop_after_attempt(_MAX_RETRY_ATTEMPTS),
+    wait=wait_exponential(multiplier=1, max=10),
+    retry=retry_if_exception_type((httpx.HTTPStatusError, httpx.TransportError)),
+    reraise=True,
+)
+async def _fetch_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    user_agent: str,
+) -> httpx.Response:
+    """Execute a single GET request with tenacity retry.
+
+    Retries on HTTPStatusError (covers 429, 5xx) and TransportError (network
+    drops, timeouts at the transport layer). The rate-pacer in _http_get
+    operates OUTSIDE this function so each retry attempt also passes through
+    the pacer, ensuring SEC's 10 req/s policy is honoured on retries too.
+
+    reraise=True so the final exception propagates to the caller unchanged.
+    """
+    response = await client.get(
+        url,
+        headers={
+            "User-Agent": user_agent,
+            "Accept-Encoding": "gzip",
+        },
+        timeout=10.0,
+    )
+    response.raise_for_status()
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -193,15 +234,20 @@ class SecEdgarAdapter(SourceAdapter):
     # ------------------------------------------------------------------
 
     async def _http_get(self, url: str) -> httpx.Response:
-        """Rate-paced GET with SEC-required User-Agent and gzip support.
+        """Rate-paced GET with SEC-required User-Agent, gzip support, and retry.
 
         Serialises all requests through _rate_lock with time-based pacing.
         Sleep occurs inside the lock -- other callers block until the sleep
         completes. This guarantees <= 1 request per _MIN_REQUEST_INTERVAL_SECONDS
         regardless of response latency.
 
-        Raises httpx.HTTPStatusError on non-2xx responses (including 429).
-        Callers that need retry logic should handle this at their level.
+        Each call (including retried attempts) passes through the pacer so SEC's
+        10 req/s policy is respected even during backoff recovery. The tenacity
+        retry logic lives in _fetch_with_retry (module-level) and handles 429 /
+        5xx / transport errors with exponential backoff up to 3 attempts.
+
+        Raises httpx.HTTPStatusError or httpx.TransportError after all retries
+        are exhausted.
         """
         async with self._rate_lock:
             now = time.monotonic()
@@ -210,16 +256,11 @@ class SecEdgarAdapter(SourceAdapter):
                 await asyncio.sleep(self._MIN_REQUEST_INTERVAL_SECONDS - elapsed)
             self._last_request_at = time.monotonic()
 
-            response = await self._client.get(
-                url,
-                headers={
-                    "User-Agent": self._user_agent,
-                    "Accept-Encoding": "gzip",
-                },
-                timeout=10.0,
+            return await _fetch_with_retry(
+                client=self._client,
+                url=url,
+                user_agent=self._user_agent,
             )
-            response.raise_for_status()
-            return response
 
     # ------------------------------------------------------------------
     # SourceAdapter interface

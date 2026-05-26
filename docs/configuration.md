@@ -1,157 +1,192 @@
 # Configuration
 
-> Tüm environment variable'lar, default'ları, prod/dev farkları ve nereden okunduğu.
-
-Konfig kaynak kodu: [`api/app/config.py`](../api/app/config.py) — Pydantic Settings.
-
----
-
-## Yükleme Sırası
-
-1. `.env` dosyası (development) — repo kökünde değil, `api/.env` veya cwd'de
-2. OS environment variables (production override)
-3. `get_settings()` cache'ledikten sonra Settings instance'ı global; test'lerde değiştirmek için `get_settings.cache_clear()` çağrılır
-
-Production'da `.env` yok. Tüm secret Railway'in secret manager'ından env olarak iniyor.
+> All environment variables, defaults, per-source enable flags, and production
+> validators. Config source: [`api/app/config.py`](../api/app/config.py) --
+> Pydantic Settings.
 
 ---
 
-## Required (set edilmezse boot fail eder)
+## Loading Order
 
-| Var | Açıklama | Örnek |
+1. `.env` file (development) -- expected at `api/.env` or cwd
+2. OS environment variables (override `.env`)
+3. `get_settings()` caches the `Settings` instance with `lru_cache(maxsize=1)`.
+   Tests override settings by calling `get_settings.cache_clear()` after
+   patching the environment.
+
+Production has no `.env` file. All secrets come from Railway's secret manager.
+
+---
+
+## Required (boot fails if unset)
+
+| Var | Description | Example |
 |---|---|---|
-| `DATABASE_URL` | Async Postgres DSN (asyncpg driver) | `postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata` |
-| `REDIS_URL` | Redis DSN | `redis://localhost:6379/0` (lokal) / `rediss://upstash...` (prod) |
-| `APP_SECRET_KEY` | Token signing key, en az 32 byte | `python -c "import secrets; print(secrets.token_hex(32))"` ile üret |
+| `DATABASE_URL` | Async PostgreSQL DSN (asyncpg driver) | `postgresql+asyncpg://finevent:finevent@localhost:5432/finevent` |
+| `REDIS_URL` | Redis DSN | `redis://localhost:6379/0` (local) / `rediss://...upstash.io:6379` (prod) |
+| `APP_SECRET_KEY` | Token signing key; minimum 32 bytes | `python -c "import secrets; print(secrets.token_hex(32))"` |
 
 ---
 
-## Optional (default'ları var)
+## Optional
 
 ### Database
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `DATABASE_URL_SYNC` | otomatik türetilir | Alembic için sync psycopg2 DSN. Boş bırakılırsa `env.py` `DATABASE_URL`'deki `asyncpg`'yi `psycopg2`'ye çevirir. |
+| `DATABASE_URL_SYNC` | auto-derived | Sync psycopg2 DSN for Alembic. When absent, `env.py` rewrites `asyncpg` to `psycopg2` in `DATABASE_URL`. |
 
 ### Redis
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `REDIS_MAX_CONNECTIONS` | `20` | Redis pool max connection. Trafik artarsa yükselt (ama Upstash plan limit'ine dikkat). |
+| `REDIS_MAX_CONNECTIONS` | `20` | Redis pool size. Increase only if Upstash plan supports it. |
 
 ### AI
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | `None` | Claude API key. Boşsa AI worker `MissingAPIKeyError` ile satırı `failed` işaretler, normal çalışmaya devam eder. |
-| `OPENAI_API_KEY` | `None` | OpenAI failover key. Anthropic timeout/5xx'lerinde GPT-4o-mini'ye düşülmesi için gerekli. Boşsa Anthropic exhausted → `AIUpstreamError`. |
-| `AI_PRIMARY_MODEL` | `claude-haiku-4-5-20251001` | Anthropic primary model. `MODEL_PRICING_PER_MTOK` keys'inden biri olmalı, yoksa boot fail. Sonnet 4.6'ya geçmek için: `claude-sonnet-4-6`. |
+| `ANTHROPIC_API_KEY` | `None` | Claude API key. When absent, enrichment worker marks rows `failed` and logs `missing_api_key`. Worker stays alive. |
+| `OPENAI_API_KEY` | `None` | OpenAI failover key. When Anthropic exhausts retries, falls back to GPT-4o-mini. When absent, Anthropic failure raises `AIUpstreamError`. |
+| `AI_PRIMARY_MODEL` | `claude-haiku-4-5-20251001` | Anthropic model identifier. Must be registered in `app/utils/costs.py MODEL_PRICING_PER_MTOK`; boot fails otherwise. |
 
-Şu an pricing tablosunda kayıtlı model'ler:
+Registered models:
+- `claude-haiku-4-5-20251001` -- $0.80 / $4.00 per MTok input/output
+- `claude-sonnet-4-6` -- $3.00 / $15.00 per MTok input/output
+- `gpt-4o-mini` (failover) -- $0.15 / $0.60 per MTok
 
-- `claude-haiku-4-5-20251001` — $0.80 / $4.00 per MTok input/output
-- `claude-sonnet-4-6` — $3.00 / $15.00 per MTok input/output
-- `gpt-4o-mini` (failover) — $0.15 / $0.60 per MTok
-
-Yeni model eklemek için bkz. [`api/app/utils/costs.py`](../api/app/utils/costs.py).
+To add a model: edit [`api/app/utils/costs.py`](../api/app/utils/costs.py).
 
 ### Billing
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `STRIPE_SECRET_KEY` | `None` | Stripe sk_live_/sk_test_. Sprint 3 öncesi kullanılmıyor. |
-| `STRIPE_WEBHOOK_SECRET` | `None` | Webhook signature secret (whsec_). Webhook handler yazılırken zorunlu olacak. |
+| `STRIPE_SECRET_KEY` | `None` | Stripe secret key (`sk_live_` or `sk_test_`). Not yet used; signup flow ships in Sprint 4. |
+| `STRIPE_WEBHOOK_SECRET` | `None` | Webhook endpoint signing secret (`whsec_`). Required when webhook handler is added. |
 
 ### Email
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `RESEND_API_KEY` | `None` | Resend transactional email key. Henüz kullanılmıyor (signup flow gelince). |
+| `RESEND_API_KEY` | `None` | Resend transactional email key. Not yet used; signup flow ships in Sprint 4. |
 
 ### App
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `APP_ENV` | `development` | `development` / `staging` / `production`. `production` ise Redis TLS zorunlu, `/docs` + `/redoc` kapatılır. |
-| `DEBUG` | `false` | Boolean. `true` ise log level DEBUG, JSON logs off. **Production'da `false` olmalı.** |
-| `INTERNAL_ADMIN_TOKEN` | `None` | `/internal/status` Bearer token. Boşsa internal endpoint 404 döner. Production'da Railway secret olarak set edilmeli. |
+| `APP_ENV` | `development` | `development` / `staging` / `production`. Controls `/docs` visibility, TLS enforcement, log format. |
+| `DEBUG` | `false` | Debug mode. Must be `false` in production. |
+| `INTERNAL_ADMIN_TOKEN` | `None` | Bearer token for `/internal/*` endpoints. When unset, those endpoints return `404`. Production requires length >= 32 chars (validator enforced). |
 
 ### CORS
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000", "http://localhost:5173"]` | Comma-separated veya JSON array string. Production'da `*` yasak (validator yok ama policy var, CLAUDE.md §6.5). |
+| `CORS_ALLOWED_ORIGINS` | `["http://localhost:3000", "http://localhost:5173"]` | Comma-separated or JSON array string. Wildcard `*` is prohibited in production (policy; no automated validator). |
 
-Format örnekleri:
+Examples:
 
 ```bash
 # Comma-separated
-CORS_ALLOWED_ORIGINS=https://borsadata.io,https://www.borsadata.io
+CORS_ALLOWED_ORIGINS=https://finevent.io,https://www.finevent.io
 
 # JSON array
-CORS_ALLOWED_ORIGINS=["https://borsadata.io","https://www.borsadata.io"]
+CORS_ALLOWED_ORIGINS=["https://finevent.io","https://www.finevent.io"]
 ```
 
 ### Monitoring
 
-| Var | Default | Açıklama |
+| Var | Default | Description |
 |---|---|---|
-| `SENTRY_DSN` | `None` | Set edilince Sentry init, `traces_sample_rate=0.1`. Boşsa hata tracking yok (lokal dev için ok). |
-
-### Scraper
-
-| Var | Default | Açıklama |
-|---|---|---|
-| `KAP_FIXTURE_MODE` | `false` | `true` (veya `1`) → scraper KAP'a gitmez, `tests/fixtures/` HTML'lerini okur. CI ve unit testler için zorunlu. |
-| `KAP_SCRAPER_INTERVAL_SECONDS` | `30` | Scraper polling aralığı. Production'da düşürme; KAP rate limit yapabilir. |
+| `SENTRY_DSN` | `None` | When set, Sentry is initialized with `traces_sample_rate=0.1`. Without it there is no error tracking. |
 
 ---
 
-## Validator'lar
+## KAP Scraper
 
-`Settings` Pydantic model'inde iki post-init validator var:
-
-### `_validate_redis_tls_in_production`
-
-```python
-if APP_ENV == "production" and not REDIS_URL.startswith("rediss://"):
-    raise ValueError("REDIS_URL must use TLS in production (rediss:// scheme required)")
-```
-
-Upstash production endpoint'leri `rediss://` zorunlu kılar. Lokal `redis://localhost` development'ta sorun değil.
-
-### `_validate_ai_primary_model_registered`
-
-```python
-if AI_PRIMARY_MODEL not in MODEL_PRICING_PER_MTOK:
-    raise ValueError(f"AI_PRIMARY_MODEL '{...}' is not registered in MODEL_PRICING_PER_MTOK.")
-```
-
-Boot'ta yanlış model ismini yakalar — çalışma zamanında cost hesabı patlamaz, app hiç ayağa kalkmaz.
+| Var | Default | Description |
+|---|---|---|
+| `KAP_FIXTURE_MODE` | `false` | When `true` (or `1`), scraper reads from `tests/fixtures/` and does not contact KAP. Required in CI. Also auto-enables `KAP_SCRAPING_ENABLED` with a warning log. |
+| `KAP_SCRAPING_ENABLED` | `false` | Master enable flag for the KAP source adapter. MKK licensing required for commercial use. `KAP_FIXTURE_MODE=true` overrides this for test/CI. |
+| `KAP_SCRAPER_INTERVAL_SECONDS` | `30` | KAP polling interval. Do not lower in production; KAP may rate-limit. |
 
 ---
 
-## Production vs Development Farkları
+## Source Adapters (Sprint 3)
 
-| Davranış | Development | Production |
+### SEC EDGAR
+
+| Var | Default | Description |
 |---|---|---|
-| `/docs` (Swagger) | Açık | **Kapalı** |
-| `/redoc` | Açık | **Kapalı** |
-| Redis scheme | `redis://` | `rediss://` (zorunlu, validator) |
-| Logs | Pretty | JSON (structured) |
-| `DEBUG` | İzinli | `false` olmalı (manuel discipline) |
-| CORS origin | localhost | borsadata.* domain'leri |
-| Sentry | Opsiyonel | Zorunlu (DSN set edilmeli) |
+| `SEC_EDGAR_ENABLED` | `false` | Enables the SEC EDGAR 8-K adapter. |
+| `SEC_USER_AGENT` | `None` | Required by SEC EDGAR policy. Format: `'AppName contact@email.com'`. Without a valid User-Agent, SEC will rate-limit or ban requests. Required when `SEC_EDGAR_ENABLED=true` and `APP_ENV=production` (boot validator enforced). |
+
+When `SEC_EDGAR_ENABLED=true` but `SEC_USER_AGENT` is empty in production, boot
+raises:
+
+```
+ValueError: SEC_USER_AGENT is required when SEC_EDGAR_ENABLED=true in production.
+```
+
+In non-production environments the adapter is skipped at runtime with an error log
+rather than crashing. This allows local development without the agent string set.
+
+### TCMB EVDS
+
+| Var | Default | Description |
+|---|---|---|
+| `TCMB_EVDS_ENABLED` | `false` | Enables the TCMB EVDS macro indicator adapter. |
+| `TCMB_EVDS_API_KEY` | `None` | TCMB EVDS API key. Register at `https://evds2.tcmb.gov.tr`. Required when `TCMB_EVDS_ENABLED=true` and `APP_ENV=production` (boot validator enforced). Never logged. |
+| `TCMB_EVDS_LOOKBACK_DAYS` | `7` | Days of history to re-fetch per beat run. Range 1-365. Default 7 gives revision-catch overlap for weekly/monthly series. |
+
+When `TCMB_EVDS_ENABLED=true` but `TCMB_EVDS_API_KEY` is empty in production,
+boot raises:
+
+```
+ValueError: TCMB_EVDS_API_KEY is required when TCMB_EVDS_ENABLED=true in production.
+```
+
+### TuIK
+
+| Var | Default | Description |
+|---|---|---|
+| `TUIK_ENABLED` | `false` | Enables the TuIK adapter. Sprint 3 placeholder only; `fetch_latest()` always returns `[]`. Real implementation ships in Sprint 4. |
+
+---
+
+## Boot Validators
+
+`Settings` has four post-init validators that raise `ValueError` if constraints
+are violated. The app process fails to start if any validator fires.
+
+| Validator | Condition |
+|---|---|
+| `_validate_redis_tls_in_production` | `APP_ENV=production` and `REDIS_URL` does not start with `rediss://` |
+| `_validate_ai_primary_model_registered` | `AI_PRIMARY_MODEL` not in `MODEL_PRICING_PER_MTOK` |
+| `_validate_internal_admin_token_entropy` | `APP_ENV=production` and `INTERNAL_ADMIN_TOKEN` set but shorter than 32 chars |
+| `_validate_sec_user_agent_in_production` | `APP_ENV=production` and `SEC_EDGAR_ENABLED=true` but `SEC_USER_AGENT` empty |
+| `_validate_tcmb_evds_api_key_in_production` | `APP_ENV=production` and `TCMB_EVDS_ENABLED=true` but `TCMB_EVDS_API_KEY` empty |
+
+---
+
+## Production vs Development
+
+| Behavior | Development | Production |
+|---|---|---|
+| `/docs` (Swagger) | Open | Closed |
+| `/redoc` | Open | Closed |
+| Redis scheme | `redis://` | `rediss://` (TLS enforced by validator) |
+| Logs | Pretty | JSON structured |
+| `DEBUG` | Allowed | Must be `false` |
+| CORS | localhost origins | Production domain list |
+| Sentry | Optional | Required |
 | Stripe keys | `sk_test_` | `sk_live_` |
 
 ---
 
-## Production Env Set Etme (Railway)
+## Production Env Set (Railway)
 
-Railway dashboard → service → Variables sekmesi.
-
-Minimum production set:
+Minimum production variable set:
 
 ```bash
 DATABASE_URL=postgresql+asyncpg://...supabase.co:5432/postgres
@@ -160,39 +195,67 @@ REDIS_URL=rediss://default:xxx@xxx.upstash.io:6379
 APP_ENV=production
 APP_SECRET_KEY=<openssl rand -hex 32>
 DEBUG=false
-CORS_ALLOWED_ORIGINS=https://borsadata.io,https://www.borsadata.io,https://docs.borsadata.io
-SENTRY_DSN=https://xxx@sentry.io/project-id
+CORS_ALLOWED_ORIGINS=https://finevent.io,https://www.finevent.io
 
-# AI
 ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...                    # failover, optional ama önerilen
-AI_PRIMARY_MODEL=claude-haiku-4-5-20251001  # veya claude-sonnet-4-6
+AI_PRIMARY_MODEL=claude-haiku-4-5-20251001
+OPENAI_API_KEY=sk-...
+
+SENTRY_DSN=https://xxx@sentry.io/project-id
 INTERNAL_ADMIN_TOKEN=<secrets.token_urlsafe(32)>
 
-# Billing (Sprint 3 sonrası)
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-RESEND_API_KEY=re_...
+# KAP (requires MKK license)
+KAP_SCRAPING_ENABLED=false
+
+# SEC EDGAR
+SEC_EDGAR_ENABLED=true
+SEC_USER_AGENT=FinEventa contact@finevent.io
+
+# TCMB EVDS
+TCMB_EVDS_ENABLED=true
+TCMB_EVDS_API_KEY=<key from evds2.tcmb.gov.tr>
+TCMB_EVDS_LOOKBACK_DAYS=7
+
+# TuIK (placeholder -- enable only if Sprint 4 is deployed)
+TUIK_ENABLED=false
+
+# Billing (Sprint 4 -- leave unset for now)
+# STRIPE_SECRET_KEY=sk_live_...
+# STRIPE_WEBHOOK_SECRET=whsec_...
+# RESEND_API_KEY=re_...
 ```
 
-Worker service'i aynı env set'ini paylaşır (Railway service-per-deploy değil, env shared).
+Worker service shares the same environment (Railway env is per-service by default;
+link them or duplicate the vars).
 
 ---
 
-## Env Var Audit Komutu
+## Env Audit Command
 
-Çalışan container'ın gerçekten hangi env'leri gördüğünü doğrulamak için:
+Verify what env vars the running container actually sees:
 
 ```bash
-docker-compose exec api python -c "
+docker compose exec api python -c "
 from app.config import get_settings
 s = get_settings()
 for f in s.model_fields:
     v = getattr(s, f)
-    if 'KEY' in f or 'SECRET' in f or 'URL' in f:
+    if 'KEY' in f or 'SECRET' in f or 'URL' in f or 'TOKEN' in f:
         v = '***' if v else None
-    print(f'{f:30} = {v}')
+    print(f'{f:40} = {v}')
 "
 ```
 
-Secret'lar masked döner; key set'li mi değil mi gör.
+Secret fields are masked; you can confirm whether a key is set without exposing its value.
+
+---
+
+## Known Config Traps
+
+1. `APP_ENV=production` with `REDIS_URL=redis://` -- boot fail (TLS validator).
+2. Typo in `AI_PRIMARY_MODEL` -- boot fail (pricing table validator).
+3. `DATABASE_URL` without `+asyncpg` -- SQLAlchemy tries sync driver, asyncio loop error.
+4. `CORS_ALLOWED_ORIGINS=*` in production -- all origins allowed; no automated guard.
+5. `DEBUG=true` in production -- log volume spike, performance trace overhead.
+6. `SEC_EDGAR_ENABLED=true` in production without `SEC_USER_AGENT` -- boot fail.
+7. `TCMB_EVDS_ENABLED=true` in production without `TCMB_EVDS_API_KEY` -- boot fail.
