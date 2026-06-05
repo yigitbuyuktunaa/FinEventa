@@ -24,6 +24,9 @@ cp .env.example .env          # değerleri doldur, lokal default'lar yeterli
 make up                       # postgres + redis + api + worker
 make migrate                  # alembic upgrade head
 make seed                     # BIST 100 ticker
+docker-compose exec api python -m app.cli create-key --tier pro
+# Çıktıdaki key'i kopyala -- bir daha göremezsin
+curl -H "Authorization: Bearer <KEY>" http://localhost:8000/v1/filings/latest
 curl http://localhost:8000/v1/health
 ```
 
@@ -47,17 +50,17 @@ Prod'da `/docs` ve `/redoc` kapalıdır; sadece `APP_ENV != "production"` iken a
 
 | Servis | Image | Komut | Bağımlılık |
 |---|---|---|---|
-| `postgres` | postgres:16-alpine | server default | — |
-| `redis` | redis:7-alpine | `redis-server --save 60 1 --loglevel warning` | — |
+| `postgres` | postgres:16-alpine | server default | yok |
+| `redis` | redis:7-alpine | `redis-server --save 60 1 --loglevel warning` | yok |
 | `api` | `infra/Dockerfile.api` | `uvicorn app.main:app --host 0.0.0.0 --port 8000` | postgres healthy + redis healthy |
 | `worker` | `infra/Dockerfile.worker` | `celery -A app.workers.celery_app worker -B -l info` | postgres + redis + api started |
 
 Worker `-B` flag'iyle Beat'i içerir (tek instance scheduling).
 
 Volume'lar:
-- `postgres_data` — kalıcı DB state
-- `redis_data` — RDB snapshot
-- `./api:/app` (bind mount) — hot reload için kod değişiklikleri container'a yansır
+- `postgres_data` -- kalici DB state
+- `redis_data` -- RDB snapshot
+- `./api:/app` (bind mount) -- hot reload icin kod degisiklikleri container'a yansiyor
 
 ---
 
@@ -111,7 +114,7 @@ DATABASE_URL_SYNC=... alembic revision --autogenerate -m "kısa açıklama"
 
 Autogenerate sonrası dosyayı **mutlaka** review et; Alembic her şeyi yakalayamaz (constraint rename, server_default değişimi vb. manuel düzeltme gerekir).
 
-`api/alembic/__init__.py` **yok ve olmamalı** — lokal `alembic` paketinin Alembic CLI ile çakışmasını önlemek için silinmiş durumda.
+`api/alembic/__init__.py` **yok ve olmamali** -- lokal `alembic` paketinin Alembic CLI ile cakismasini onlemek icin silinmis durumda.
 
 ---
 
@@ -135,13 +138,12 @@ docker-compose up worker                    # sadece worker (api ayağa kalkmı�
 docker-compose logs -f worker               # log tail
 ```
 
-Scraper worker ayrı bir komut değil — `app.workers.scraper_worker` Celery worker process'inde **henüz Beat'le bağlı değil** (Sprint 0 POC kaldı). Şu an manuel çalıştırma:
+Celery Beat tüm kaynak adaptorlarini otomatik zamanlayarak calistirir:
+- KAP: 30 saniye polling (etkinlestirilmisse)
+- SEC EDGAR: saatlik 8-K + Pazar 04:00 UTC sirket yenileme
+- TCMB EVDS: gunluk 06:00 UTC
 
-```bash
-docker-compose exec api python -m app.workers.scraper_worker
-```
-
-Bu loop forever çalışır, Ctrl+C ile durur. Sprint 3'te scraper worker'ı Celery Beat'e bağlanacak.
+Ayri bir komuta gerek yok; `make up` worker'i `-B` flag'iyle baslatir (Beat dahil).
 
 ---
 
@@ -192,7 +194,7 @@ Test DB'yi manuel oluşturmak gerekiyorsa:
 docker-compose exec postgres createdb -U borsadata borsadata_test
 ```
 
-Schema her test başında drop + create — manuel migrate gerekmiyor.
+Schema her test basinda drop + create; manuel migrate gerekmiyor.
 
 ---
 
@@ -206,7 +208,7 @@ make typecheck     # mypy app/ --strict
 
 Pre-commit hook yüklediğinde her commit'te otomatik çalışır (`pre-commit install`).
 
-mypy strict mode — `Any` kullanımı justification ister, `# type: ignore` mümkünse `[error-code]` belirtilir.
+mypy strict mode: `Any` kullanimi justification ister, `# type: ignore` mumkunse `[error-code]` belirtilir.
 
 ---
 
@@ -291,42 +293,36 @@ docker-compose exec postgres createdb -U borsadata borsadata_test
 
 ---
 
-## API Test Etmek (Manuel)
+## API Key Oluşturma
 
-API key seed etmek için (DB'ye doğrudan):
+Stack ayaktayken CLI ile key oluştur:
 
 ```bash
-# Plain key oluştur
-python3 -c "import secrets; print(f'bdt_live_{secrets.token_urlsafe(32)}')"
-# Çıktı: bdt_live_xxx... (kaydet, bir daha göremezsin)
-
-# bcrypt hash
-python3 -c "import bcrypt; print(bcrypt.hashpw(b'bdt_live_xxx...', bcrypt.gensalt(rounds=12)).decode())"
+docker-compose exec api python -m app.cli create-key --tier pro
 ```
 
-Sonra Postgres'e user + api_key insert (Sprint 3 / signup flow gelene kadar manuel):
+Komut çıktısında plaintext key tek seferlik görünür -- kaydet, bir daha göremezsin.
+Sadece bcrypt hash DB'de saklanır.
 
-```sql
-INSERT INTO users (email, hashed_password, status)
-VALUES ('test@example.com', '$2b$12$dummy', 'active')
-RETURNING id;
+Ek flagler:
 
-INSERT INTO api_keys (user_id, key_prefix, key_hash, name, tier, status)
-VALUES (
-  1,
-  'bdt_live_xxx12345',                    -- ilk 16 char
-  '$2b$12$bcryptHashHere',
-  'manual test key',
-  'startup',
-  'active'
-);
+```bash
+# Belirli bir email + isim + expiry
+docker-compose exec api python -m app.cli create-key \
+  --email dev@example.com \
+  --name "local-dev" \
+  --tier startup \
+  --expires-days 90
+
+# Mevcut keyleri listele (hash ve plaintext gösterilmez)
+docker-compose exec api python -m app.cli list-keys
 ```
 
-Sonra:
+Geçerli tier'lar: `free`, `hobby`, `startup`, `pro`, `enterprise`.
+
+Key hazır olunca test et:
 
 ```bash
 curl -H "Authorization: Bearer bdt_live_xxx..." \
-  http://localhost:8000/v1/companies?limit=5
+  http://localhost:8000/v1/filings/latest
 ```
-
-Sprint 3'te `/auth/signup` endpoint'i bu manuel adımı otomatize edecek.

@@ -1,68 +1,78 @@
-# FinEventa API
+# FinEventa
 
-Real-time financial event API for Turkish and US markets.
+Self-hostable, event-driven financial data API for AI agents and quant traders.
 
-**Status:** Sprint 3 complete (2026-05-27) -- multi-source ingestion live
-**Version:** v0.4.0
-**Stack:** Python 3.12 · FastAPI 0.115 · PostgreSQL 16 · Redis 7 · Celery · Claude Haiku 4.5
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
 
 ---
 
 ## What It Does
 
 FinEventa ingests financial disclosures and macro data from multiple sources and
-exposes them through a single, consistent REST API. Sources in production today:
-KAP for BIST corporate disclosures; SEC EDGAR for US 10-K/8-K filings; TCMB EVDS
-for Turkish macro indicators (CPI, policy rate, USD/TRY, FX reserves). Every filing
-is AI-enriched with a bilingual summary, sentiment score, category, and event
-subtype. AI enrichment uses source-aware prompts so KAP, SEC, and TCMB data each
-receive context-appropriate analysis.
+exposes them through a single, consistent REST API. Sources today: SEC EDGAR for
+US 8-K filings; TCMB EVDS for Turkish macro indicators (CPI, policy rate, USD/TRY,
+FX reserves); KAP for BIST corporate disclosures (self-host only, disabled by
+default). Every filing is AI-enriched with a bilingual (TR/EN) summary, sentiment
+score, and category using source-aware prompts. Built to be self-hosted and plugged
+directly into trading systems, backtests, and AI agents.
+
+---
+
+## Why Self-Host
+
+- **Bring your own keys.** You supply an Anthropic API key; all AI enrichment runs
+  against your account. Optionally add TCMB EVDS and SEC User-Agent credentials.
+- **Your data stays yours.** Nothing leaves your machine unless you point it at an
+  external database or monitoring service.
+- **No vendor lock-in.** No SaaS account, no billing, no usage limits except those
+  you configure in your own rate-limit settings.
 
 ---
 
 ## Architecture at a Glance
 
 ```
-  KAP (30s poll)   SEC EDGAR (weekly seed + daily 8-K)   TCMB EVDS (daily 09:00 TZ)   TUIK (placeholder)
-        |                         |                                |                          |
-        +-------------------------+--------------------------------+--------------------------+
-                                  |
-                        Source Adapters (SourceAdapter ABC)
-                                  |
-                           Source Registry
-                       (env flags + creds gate)
-                                  |
+  SEC EDGAR          TCMB EVDS         KAP (opt-in)       TUIK (placeholder)
+  hourly 8-K         daily 06:00 UTC   30s poll           Sprint 4
+  weekly seed        macro indicators  kap.org.tr
+       |                   |                |                    |
+       +-------------------+----------------+--------------------+
+                                    |
+                          Source Adapters (SourceAdapter ABC)
+                          env flags + credentials gate each adapter
+                                    |
+                            Source Registry
+                                    |
                          Celery Worker + Beat
-                                  |
-                          PostgreSQL 16
-                    (kap_notifications, kap_enrichments,
-                      sec_companies, users, api_keys)
-                                  |
-                         AI Enricher (Anthropic)
-                    source-aware prompt routing per source
-                                  |
-                           FastAPI REST API
-                      /v1/filings   /v1/kap/notifications
-                                  |
-                          HTTP clients (API key auth)
+                        (at-least-once delivery)
+                                    |
+                           PostgreSQL 16
+                   (filings, enrichments, companies,
+                    users, api_keys)
+                                    |
+                      AI Enricher (Claude Haiku 4.5)
+                      source-aware prompt per adapter
+                      OpenAI GPT-4o-mini as failover
+                                    |
+                        FastAPI REST API  v0.4.0
+                    /v1/filings    /v1/kap/notifications
+                                    |
+                    HTTP clients -- Authorization: Bearer <KEY>
 ```
 
-Worker and API share the same `app/` package, separated by `Dockerfile.worker`
-vs `Dockerfile.api`.
+Worker and API share the same `app/` package (`infra/Dockerfile.worker` vs `infra/Dockerfile.api`).
 
 ---
 
 ## Supported Sources
 
-| Source | Status | Frequency | Use case |
+| Source | Status | Cadence | Notes |
 |---|---|---|---|
-| KAP | Live | 30s polling | BIST corporate disclosures |
-| SEC EDGAR | Live | Weekly company seed (Sunday 04:00 UTC) + daily 8-K atom poll (06:00 UTC) | US 10-K/8-K filings |
-| TCMB EVDS | Live | Daily 06:00 UTC (09:00 Istanbul) | Turkish macro: CPI, policy rate, USD/TRY, FX reserves |
-| TuIK | Placeholder (Sprint 4) | -- | Turkish statistical data |
-
-KAP scraping requires MKK licensing for commercial use; `KAP_SCRAPING_ENABLED`
-defaults to `false`. Enable it with a valid license.
+| SEC EDGAR | Live | Hourly 8-K atom poll; weekly company refresh (Sunday 04:00 UTC) | Set `SEC_EDGAR_ENABLED=true` and `SEC_USER_AGENT` |
+| TCMB EVDS | Live | Daily 06:00 UTC (09:00 Istanbul) | Set `TCMB_EVDS_ENABLED=true` and `TCMB_EVDS_API_KEY` |
+| KAP | Live (disabled by default) | 30-second poll | Accesses public data; commercial redistribution may require MKK licensing. You are responsible for your own usage. Enable with `KAP_SCRAPING_ENABLED=true`. |
+| TUIK | Placeholder | Sprint 4 | Adapter scaffolded; `fetch_latest()` returns empty. |
 
 ---
 
@@ -71,75 +81,147 @@ defaults to `false`. Enable it with a valid license.
 Prerequisites: Docker and Docker Compose.
 
 ```bash
-git clone <repo-url>
-cd finevent-api          # or whatever the cloned directory is named
+git clone https://github.com/yigitbuyuktunaa/borsadata.git
+cd borsadata
 cp .env.example .env
+# Edit .env: set ANTHROPIC_API_KEY (required for AI enrichment).
+# Optionally set SEC_USER_AGENT and TCMB_EVDS_API_KEY if enabling those sources.
+
 docker compose up -d
-curl http://localhost:8000/v1/filings/latest
+
+# Run database migrations
+docker compose exec api alembic upgrade head
+
+# Create your first API key (printed once; copy it now)
+docker compose exec api python -m app.cli create-key --tier pro
+
+curl -H "Authorization: Bearer <KEY>" http://localhost:8000/v1/filings/latest
 ```
 
-Full API documentation is available at `http://localhost:8000/docs` when running
-locally.
+Interactive API docs are available at `http://localhost:8000/docs` when
+`APP_ENV` is not `production`.
 
 ---
 
 ## API Surface
 
-| Endpoint | Auth | Description |
-|---|---|---|
-| `GET /v1/filings` | API key | List filings across all sources with filters |
-| `GET /v1/filings/latest` | API key | Most recent 50 filings (non-paginated) |
-| `GET /v1/filings/{id}` | API key | Single filing with enrichment record |
-| `GET /v1/kap/notifications` | API key | KAP-only filings (backward compat, returns source="kap" rows) |
-| `GET /v1/kap/notifications/{id}` | API key | Single KAP notification with enrichment |
-| `GET /v1/health` | Public | Postgres + Redis health probe |
+All authenticated endpoints require `Authorization: Bearer <KEY>`.
 
-The legacy `/v1/kap/notifications/*` namespace is preserved for backward
-compatibility (added in Sprint 3 PR-4). It returns only `source="kap"` rows
-and will not return SEC EDGAR or TCMB data.
+| Endpoint | Description |
+|---|---|
+| `GET /v1/filings` | List filings across all sources with filters (source, ticker, filing_type, category, date range, enrichment_status). Offset-paginated, max 200 per page. |
+| `GET /v1/filings/latest` | Most recent filings, non-paginated, capped at 50. Returns only AI-enriched rows by default. |
+| `GET /v1/filings/{id}` | Single filing with its enrichment record. Returns 404 if not found. |
+| `GET /v1/filings/{id}/summary` | Stored AI summary for a processed filing. Returns 202 + Retry-After while enrichment is in progress. |
+| `GET /v1/filings/{id}/sentiment` | Stored AI sentiment score. Same 4-state response pattern as `/summary`. |
+| `GET /v1/filings/{id}/classify` | Stored AI category classification. Same 4-state response pattern as `/summary`. |
+| `GET /v1/kap/notifications` | KAP-only filings (backward-compatible namespace; returns `source="kap"` rows only). |
+| `GET /v1/kap/notifications/latest` | Most recent KAP notifications, non-paginated. |
+| `GET /v1/kap/notifications/{id}` | Single KAP notification with enrichment. Returns 404 for non-KAP IDs. |
+| `GET /v1/health` | Postgres + Redis health probe. Public, no API key required. |
 
-For full endpoint contracts, query parameters, error codes, and example payloads
-see [`docs/api-reference.md`](docs/api-reference.md). Interactive OpenAPI
-explorer: `http://localhost:8000/docs`.
+The `/v1/kap/notifications` namespace is preserved for backward compatibility.
+It will not return SEC EDGAR or TCMB data. Prefer `/v1/filings` for new integrations.
+
+Full endpoint contracts, query parameters, error codes, and example payloads:
+[`docs/api-reference.md`](docs/api-reference.md)
+
+---
+
+## Authentication
+
+All endpoints except `/v1/health` require an API key in the `Authorization` header:
+
+```
+Authorization: Bearer bdt_live_<key>
+```
+
+Keys are created with the CLI (see Quickstart). The plaintext key is printed once
+and never stored -- only a bcrypt hash is persisted.
+
+```bash
+# Create a key
+docker compose exec api python -m app.cli create-key --tier pro
+
+# Optional flags:
+#   --email admin@example.com   (default: admin@localhost)
+#   --name  my-agent            (human-readable label)
+#   --env   live|test           (key prefix; default: live)
+#   --expires-days 90           (omit for a non-expiring key)
+
+# List all keys (metadata only, no hashes)
+docker compose exec api python -m app.cli list-keys
+```
+
+Valid tiers: `free`, `hobby`, `startup`, `pro`, `enterprise`. Tier-based rate
+limits are configured in `app/middleware/rate_limit.py`. See
+[`docs/configuration.md`](docs/configuration.md) for the rate-limit table.
+
+---
+
+## Coming Next
+
+- **MCP server (Sprint 4B, in progress)** -- exposes your FinEventa instance as
+  a Model Context Protocol (MCP) tool so AI agents like Claude Desktop and Cursor
+  can query filings directly without custom integration code.
+- Python SDK -- typed client wrapping the REST API.
+- WebSocket streaming -- real-time filing events as they are ingested.
+- Historical backfill scripts -- seed months of SEC EDGAR and TCMB data on first run.
 
 ---
 
 ## Configuration
 
-All settings are environment variables. See [`docs/configuration.md`](docs/configuration.md)
-for the complete reference.
+All settings are environment variables. Copy `.env.example` to `.env` and edit.
+Full reference: [`docs/configuration.md`](docs/configuration.md).
 
-Minimum required for local development:
+Essential variables:
 
 ```bash
-DATABASE_URL=postgresql+asyncpg://finevent:finevent@localhost:5432/finevent
+# Required -- instance will not start without these
+DATABASE_URL=postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata
+DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata
 REDIS_URL=redis://localhost:6379/0
+APP_SECRET_KEY=<output of: openssl rand -hex 32>
+
+# Required for AI enrichment
 ANTHROPIC_API_KEY=sk-ant-...
-APP_SECRET_KEY=<openssl rand -hex 32>
+
+# Source adapters (all off by default)
+SEC_EDGAR_ENABLED=false
+SEC_USER_AGENT=           # "AppName contact@email.com"
+TCMB_EVDS_ENABLED=false
+TCMB_EVDS_API_KEY=
+KAP_SCRAPING_ENABLED=false
 ```
 
----
-
-## Tech Stack
-
-FastAPI 0.115, PostgreSQL 16, Redis 7, Celery, structlog, Pydantic v2, httpx,
-Anthropic SDK, Alembic, tenacity.
+The local `docker-compose.yml` wires `DATABASE_URL` and `REDIS_URL` automatically
+to the bundled Postgres and Redis containers, so you only need to set
+`APP_SECRET_KEY` and `ANTHROPIC_API_KEY` to get a working local instance.
 
 ---
 
 ## Development
 
 ```bash
-docker compose up -d          # start Postgres + Redis + API + worker
-pytest tests/unit/            # unit tests (no external deps)
-pytest tests/integration/     # integration tests (Docker stack required)
-ruff check api/               # lint
-mypy api/app/                 # type check
+# Run the full stack
+docker compose up -d
+
+# Tests
+cd api
+pytest tests/unit/                         # fast, no external deps
+pytest tests/integration/                  # requires Docker stack
+
+# Lint and type-check
+ruff check api/
+mypy api/app/
+
+# Smoke test (verifies health, auth, rate-limit headers, multi-source query)
+bash api/scripts/smoke.sh
 ```
 
-Smoke test: `api/scripts/smoke.sh` (Docker stack required, pre-flight check
-enforced). The script verifies health, auth, rate-limit headers, and a
-multi-source filings query end to end.
+See [`docs/local-development.md`](docs/local-development.md) for the full local
+setup guide including migrations, seed data, worker behaviour, and troubleshooting.
 
 ---
 
@@ -147,14 +229,12 @@ multi-source filings query end to end.
 
 | File | Contents |
 |---|---|
-| [`docs/brand.md`](docs/brand.md) | FinEventa vision, ICP, brand values, pivot rationale |
 | [`docs/architecture.md`](docs/architecture.md) | System architecture, multi-source ingest pattern, Celery beat schedule, AI flow, DB schema notes |
 | [`docs/api-reference.md`](docs/api-reference.md) | Endpoint contracts, query parameters, error codes, pagination, example payloads |
-| [`docs/configuration.md`](docs/configuration.md) | All environment variables, per-source enable flags, production validators |
-| [`docs/local-development.md`](docs/local-development.md) | Local setup, migrations, seeds, worker, troubleshooting |
+| [`docs/configuration.md`](docs/configuration.md) | All environment variables, per-source enable flags, production boot validators |
+| [`docs/local-development.md`](docs/local-development.md) | Local setup, migrations, seed data, worker, troubleshooting |
 | [`docs/operations-runbook.md`](docs/operations-runbook.md) | Deploy, Celery beat tasks, source enable/disable, AI model swap, incident response |
 | [`SPRINT.md`](SPRINT.md) | Current sprint goal and task list |
-| [`CLAUDE.md`](CLAUDE.md) | Claude Code project rules and code conventions |
 
 ---
 
@@ -164,15 +244,16 @@ multi-source filings query end to end.
 |---|---|
 | Sprint 1 -- FastAPI scaffolding, auth, rate limit, AI enrichment | [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md) |
 | Sprint 2 -- Hardening, orphan recovery, single-call AI, backfill | [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md) |
-| Sprint 3 -- Multi-source: SEC EDGAR, TCMB EVDS, TuIK, /v1/filings | [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md) |
+| Sprint 3 -- Multi-source: SEC EDGAR, TCMB EVDS, TUIK, /v1/filings | [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md) |
 
 ---
 
 ## License
 
-This repository is private. All data, AI summaries, sentiment scores, and
-analyses produced by the FinEventa API are for informational purposes only and
-do not constitute investment advice. KAP data usage is subject to MKK licensing
-terms; `KAP_SCRAPING_ENABLED` defaults to `false` in production.
+MIT. See [LICENSE](LICENSE).
 
-(c) 2026 FinEventa. All rights reserved.
+**Data disclaimer:** Data and AI-generated content produced by this software are
+for informational purposes only. Nothing produced by this API constitutes
+investment advice. KAP data accesses public disclosures on kap.org.tr; commercial
+redistribution may require MKK (Merkezi Kayit Kurulusu) licensing. You are
+responsible for ensuring your usage complies with applicable terms.
