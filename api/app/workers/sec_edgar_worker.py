@@ -1,11 +1,15 @@
 """Celery tasks for SEC EDGAR data maintenance.
 
-Currently contains one task:
+Contains two tasks:
 
   refresh_sec_companies -- weekly refresh of the sec_companies master table
       from SEC's company_tickers.json (single ~1MB request, ~10K companies).
       Does NOT call submissions JSON per company (SEC fair access policy,
       and that would be ~10K additional HTTP requests per run).
+
+  poll_sec_filings -- hourly poll of the SEC current 8-K atom feed.
+      Fetches up to 40 most recent 8-K filings, persists them via
+      persist_batch() into kap_notifications with source='sec_edgar'.
 
 Submissions backfill for individual companies is handled by the
 scripts/seed_sec_companies.py runbook script, not by this beat task.
@@ -18,6 +22,8 @@ import time
 
 import httpx
 
+from app.config import get_settings
+from app.db.session import AsyncSessionFactory
 from app.utils.logging import get_logger
 from app.workers.celery_app import celery_app
 
@@ -81,3 +87,66 @@ async def _refresh_sec_companies_async() -> dict[str, int]:
     )
 
     return {"inserted": inserted, "updated": updated, "duration_ms": duration_ms}
+
+
+@celery_app.task(name="app.workers.sec_edgar_worker.poll_sec_filings")  # type: ignore[untyped-decorator]
+def poll_sec_filings() -> dict[str, int]:
+    """Poll recent SEC EDGAR 8-K filings and persist them.
+
+    Runs as a sync Celery task; uses asyncio.run() to call async methods.
+    Returns: {"fetched": int, "inserted": int, "updated": int, "failed": int,
+              "duration_ms": int}
+    """
+    return asyncio.run(_poll_sec_filings_async())
+
+
+async def _poll_sec_filings_async() -> dict[str, int]:
+    """Async implementation called by poll_sec_filings via asyncio.run()."""
+    from app.db.repositories.kap import KapNotificationRepository
+    from app.db.repositories.sec_companies import SecCompanyRepository
+    from app.services.sources.sec_edgar import SecEdgarAdapter
+
+    settings = get_settings()
+
+    if not settings.SEC_EDGAR_ENABLED:
+        logger.info("sec_filings_poll_skipped", reason="SEC_EDGAR_ENABLED=false")
+        return {"fetched": 0, "inserted": 0, "updated": 0, "failed": 0, "duration_ms": 0}
+
+    if not settings.SEC_USER_AGENT:
+        logger.error("sec_filings_poll_skipped", reason="SEC_USER_AGENT not set")
+        return {"fetched": 0, "inserted": 0, "updated": 0, "failed": 0, "duration_ms": 0}
+
+    start = time.monotonic()
+
+    async with httpx.AsyncClient() as http_client, AsyncSessionFactory() as session:
+        company_repo = SecCompanyRepository(session)
+        adapter = SecEdgarAdapter(
+            http_client=http_client,
+            company_repo=company_repo,
+            user_agent=settings.SEC_USER_AGENT,
+            fixture_dir=None,
+        )
+        notification_repo = KapNotificationRepository(session)
+
+        filings = await adapter.fetch_latest()
+        result = await adapter.persist_batch(filings, notification_repo)
+        await session.commit()
+
+    duration_ms = int((time.monotonic() - start) * 1000)
+
+    logger.info(
+        "sec_filings_poll_completed",
+        fetched=result.fetched,
+        inserted=result.inserted,
+        updated=result.updated,
+        failed=result.failed,
+        duration_ms=duration_ms,
+    )
+
+    return {
+        "fetched": result.fetched,
+        "inserted": result.inserted,
+        "updated": result.updated,
+        "failed": result.failed,
+        "duration_ms": duration_ms,
+    }
