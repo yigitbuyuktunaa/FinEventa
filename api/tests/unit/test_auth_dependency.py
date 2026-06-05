@@ -66,25 +66,11 @@ def _make_user_mock(
     return user
 
 
-def _make_subscription_mock(
-    *,
-    id: int = 10,
-    status: str = "active",
-    tier: str = "hobby",
-) -> MagicMock:
-    sub = MagicMock()
-    sub.id = id
-    sub.status = status
-    sub.tier = tier
-    return sub
-
-
 async def _call(
     headers: dict[str, str],
     *,
     api_key_row: MagicMock | None = None,
     user_row: MagicMock | None = None,
-    subscription_row: MagicMock | None = None,
     verify_result: bool = True,
     session_mock: AsyncMock | None = None,
 ) -> AuthContext:
@@ -100,7 +86,6 @@ async def _call(
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository") as mock_user_repo_cls,
-        patch("app.middleware.auth.SubscriptionRepository") as mock_sub_repo_cls,
         patch("app.middleware.auth.verify_api_key", return_value=verify_result),
     ):
         # Wire up repository instance methods.
@@ -108,8 +93,6 @@ async def _call(
         mock_api_key_repo_cls.return_value.update_last_used = AsyncMock(return_value=None)
 
         mock_user_repo_cls.return_value.get_by_id = AsyncMock(return_value=user_row)
-
-        mock_sub_repo_cls.return_value.get_active_by_user = AsyncMock(return_value=subscription_row)
 
         return await require_api_key(request, session_mock)
 
@@ -144,11 +127,10 @@ async def test_lowercase_bearer_scheme_accepted() -> None:
     # Arrange -- RFC 6750 allows case-insensitive scheme; "bearer" must work
     api_key = _make_api_key_mock()
     user = _make_user_mock()
-    sub = _make_subscription_mock()
     headers = {"authorization": f"bearer {_VALID_FULL_KEY}"}
 
     # Act -- must not raise
-    ctx = await _call(headers, api_key_row=api_key, user_row=user, subscription_row=sub)
+    ctx = await _call(headers, api_key_row=api_key, user_row=user)
 
     # Assert
     assert ctx.key_prefix == _VALID_PREFIX
@@ -177,7 +159,6 @@ async def test_token_without_bdt_prefix_skips_db_lookup_and_raises() -> None:
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository"),
-        patch("app.middleware.auth.SubscriptionRepository"),
         patch("app.middleware.auth.verify_api_key", return_value=True),
     ):
         mock_api_key_repo_cls.return_value.get_by_prefix = AsyncMock(return_value=None)
@@ -199,7 +180,6 @@ async def test_token_too_short_skips_db_lookup_and_raises() -> None:
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository"),
-        patch("app.middleware.auth.SubscriptionRepository"),
         patch("app.middleware.auth.verify_api_key", return_value=True),
     ):
         mock_api_key_repo_cls.return_value.get_by_prefix = AsyncMock(return_value=None)
@@ -247,7 +227,6 @@ async def test_valid_key_attaches_auth_context_to_request_state() -> None:
     # Arrange
     api_key = _make_api_key_mock(id=42, key_prefix=_VALID_PREFIX, tier="hobby", user_id=7)
     user = _make_user_mock(id=7, email="alice@borsadata.io", status="active")
-    sub = _make_subscription_mock(id=10, status="active", tier="hobby")
     headers = {"authorization": f"Bearer {_VALID_FULL_KEY}"}
     request = _make_request(headers)
     session_mock = AsyncMock()
@@ -255,13 +234,11 @@ async def test_valid_key_attaches_auth_context_to_request_state() -> None:
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository") as mock_user_repo_cls,
-        patch("app.middleware.auth.SubscriptionRepository") as mock_sub_repo_cls,
         patch("app.middleware.auth.verify_api_key", return_value=True),
     ):
         mock_api_key_repo_cls.return_value.get_by_prefix = AsyncMock(return_value=api_key)
         mock_api_key_repo_cls.return_value.update_last_used = AsyncMock(return_value=None)
         mock_user_repo_cls.return_value.get_by_id = AsyncMock(return_value=user)
-        mock_sub_repo_cls.return_value.get_active_by_user = AsyncMock(return_value=sub)
 
         # Act
         ctx = await require_api_key(request, session_mock)
@@ -273,36 +250,8 @@ async def test_valid_key_attaches_auth_context_to_request_state() -> None:
     assert ctx.user_id == 7
     assert ctx.user_email == "alice@borsadata.io"
     assert ctx.user_status == "active"
-    assert ctx.subscription_id == 10
-    assert ctx.subscription_status == "active"
-    assert ctx.subscription_tier == "hobby"
     # Must also be stored on request.state
     assert request.state.auth is ctx
-
-
-@pytest.mark.unit
-async def test_valid_key_without_active_subscription_attaches_none_for_subscription_fields() -> (
-    None
-):
-    # Arrange -- subscription is None (free tier or lapsed); tier still comes from api_key
-    api_key = _make_api_key_mock(tier="startup")
-    user = _make_user_mock()
-    headers = {"authorization": f"Bearer {_VALID_FULL_KEY}"}
-
-    # Act
-    ctx = await _call(
-        headers,
-        api_key_row=api_key,
-        user_row=user,
-        subscription_row=None,
-    )
-
-    # Assert
-    assert ctx.subscription_id is None
-    assert ctx.subscription_status is None
-    assert ctx.subscription_tier is None
-    # tier comes from the API key, not the (absent) subscription
-    assert ctx.tier == "startup"
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +292,6 @@ async def test_last_used_at_updated_and_session_committed_on_successful_auth() -
     # Arrange
     api_key = _make_api_key_mock(id=55)
     user = _make_user_mock()
-    sub = _make_subscription_mock()
     headers = {"authorization": f"Bearer {_VALID_FULL_KEY}"}
     request = _make_request(headers)
     session_mock = AsyncMock()
@@ -351,14 +299,12 @@ async def test_last_used_at_updated_and_session_committed_on_successful_auth() -
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository") as mock_user_repo_cls,
-        patch("app.middleware.auth.SubscriptionRepository") as mock_sub_repo_cls,
         patch("app.middleware.auth.verify_api_key", return_value=True),
     ):
         api_key_repo_instance = mock_api_key_repo_cls.return_value
         api_key_repo_instance.get_by_prefix = AsyncMock(return_value=api_key)
         api_key_repo_instance.update_last_used = AsyncMock(return_value=None)
         mock_user_repo_cls.return_value.get_by_id = AsyncMock(return_value=user)
-        mock_sub_repo_cls.return_value.get_active_by_user = AsyncMock(return_value=sub)
 
         # Act
         await require_api_key(request, session_mock)
@@ -386,7 +332,6 @@ async def test_token_exceeds_max_length_raises_invalid_api_key() -> None:
     with (
         patch("app.middleware.auth.ApiKeyRepository") as mock_api_key_repo_cls,
         patch("app.middleware.auth.UserRepository"),
-        patch("app.middleware.auth.SubscriptionRepository"),
         patch("app.middleware.auth.verify_api_key", return_value=True),
     ):
         mock_api_key_repo_cls.return_value.get_by_prefix = AsyncMock(return_value=None)

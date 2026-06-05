@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import ApiKey
 from app.db.repositories.api_keys import ApiKeyRepository
-from app.db.repositories.subscriptions import SubscriptionRepository
 from app.db.repositories.users import UserRepository
 from app.db.session import get_session
 from app.middleware.auth import AuthContext, require_api_key
@@ -48,7 +47,7 @@ _DEFAULT_REDIS_URL = "redis://localhost:6379/0"
 
 @pytest_asyncio.fixture
 async def seeded_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
-    """Seed a User + active Subscription + ApiKey (tier=hobby).
+    """Seed a User + ApiKey (tier=hobby).
 
     Returns (plain_full_key, api_key_row).  The plain key is what a client
     would send in the Authorization header.  The api_key_row gives the test
@@ -62,9 +61,6 @@ async def seeded_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
         email="testuser@borsadata.io",
         hashed_password=_FAKE_PASSWORD_HASH,
     )
-
-    sub_repo = SubscriptionRepository(db_session)
-    await sub_repo.create(user_id=user.id, tier="hobby", status="active")
 
     full_key, prefix = generate_api_key(env="test")
     api_key_repo = ApiKeyRepository(db_session)
@@ -83,7 +79,7 @@ async def seeded_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
 
 @pytest_asyncio.fixture
 async def seeded_free_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
-    """Seed a User + active Subscription + ApiKey (tier=free, 10/min, 1000/month).
+    """Seed a User + ApiKey (tier=free, 10/min, 1000/month).
 
     Used by rate limit integration tests that need to reach the minute limit
     with a small number of requests.
@@ -93,9 +89,6 @@ async def seeded_free_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
         email="freeuser@borsadata.io",
         hashed_password=_FAKE_PASSWORD_HASH,
     )
-
-    sub_repo = SubscriptionRepository(db_session)
-    await sub_repo.create(user_id=user.id, tier="free", status="active")
 
     full_key, prefix = generate_api_key(env="test")
     api_key_repo = ApiKeyRepository(db_session)

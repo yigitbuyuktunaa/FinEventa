@@ -72,18 +72,6 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------
-    # Billing
-    # ------------------------------------------------------------------
-    STRIPE_SECRET_KEY: str | None = Field(
-        default=None,
-        description="Stripe secret key (sk_live_... or sk_test_...).",
-    )
-    STRIPE_WEBHOOK_SECRET: str | None = Field(
-        default=None,
-        description="Stripe webhook endpoint signing secret (whsec_...).",
-    )
-
-    # ------------------------------------------------------------------
     # Email
     # ------------------------------------------------------------------
     RESEND_API_KEY: str | None = Field(

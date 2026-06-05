@@ -5,11 +5,11 @@ indexes in the live test database.  Uses the db_session fixture (drop_all +
 create_all from SQLAlchemy models) so the schema is always fresh.
 
 Covered scenarios:
-  1. All four auth tables are present.
-  2. Unique constraints on email, key_prefix, stripe IDs.
+  1. All three auth tables are present (users, api_keys, api_usage).
+  2. Unique constraints on email and key_prefix.
   3. Check constraints on status and tier columns.
   4. Composite indexes on api_usage are present.
-  5. ON DELETE CASCADE foreign keys work end-to-end.
+  5. ON DELETE CASCADE foreign keys work end-to-end (user->api_key->usage).
 
 Test naming convention: test_<subject>_<expected_outcome>_when_<condition>
 """
@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import ApiKey, User
 from app.db.repositories.api_keys import ApiKeyRepository
 from app.db.repositories.api_usage import ApiUsageRepository
-from app.db.repositories.subscriptions import SubscriptionRepository
 from app.db.repositories.users import UserRepository
 
 # ---------------------------------------------------------------------------
@@ -61,7 +60,7 @@ async def test_migration_002_creates_all_four_tables(
     db_session: AsyncSession,
 ) -> None:
     # Arrange
-    expected_tables = {"users", "api_keys", "subscriptions", "api_usage"}
+    expected_tables = {"users", "api_keys", "api_usage"}
 
     # Act -- query information_schema for tables visible to the current user
     result = await db_session.execute(
@@ -96,7 +95,7 @@ async def test_migration_002_creates_unique_constraints(
             SELECT tablename, indexname
             FROM pg_indexes
             WHERE schemaname = 'public'
-              AND tablename IN ('users', 'api_keys', 'subscriptions')
+              AND tablename IN ('users', 'api_keys')
               AND indexdef ILIKE '%CREATE UNIQUE INDEX%'
             """
         )
@@ -109,12 +108,6 @@ async def test_migration_002_creates_unique_constraints(
     )
     assert any("key_prefix" in name for name in unique_index_names), (
         f"api_keys.key_prefix unique index missing; found: {unique_index_names}"
-    )
-    assert any("stripe_customer_id" in name for name in unique_index_names), (
-        f"subscriptions.stripe_customer_id unique index missing; found: {unique_index_names}"
-    )
-    assert any("stripe_subscription_id" in name for name in unique_index_names), (
-        f"subscriptions.stripe_subscription_id unique index missing; found: {unique_index_names}"
     )
 
 
@@ -148,8 +141,6 @@ async def test_migration_002_creates_check_constraints(
         "ck_users_status",
         "ck_api_keys_tier",
         "ck_api_keys_status",
-        "ck_subscriptions_tier",
-        "ck_subscriptions_status",
     }
     missing = expected_constraints - constraint_names
     assert not missing, f"Check constraints missing: {missing}"
@@ -189,20 +180,17 @@ async def test_migration_002_creates_api_usage_indexes(
 
 
 @pytest.mark.integration
-async def test_migration_002_foreign_keys_cascade_on_delete_user_removes_keys_and_subscriptions(
+async def test_migration_002_foreign_keys_cascade_on_delete_user_removes_keys(
     db_session: AsyncSession,
 ) -> None:
-    # Arrange -- create user with one api_key and one subscription
+    # Arrange -- create user with one api_key
     user = await _make_user(db_session, email="cascade_user@example.com")
     key = await _make_key(db_session, user_id=user.id, prefix="bdt_csctest0000")
-    sub_repo = SubscriptionRepository(db_session)
-    sub = await sub_repo.create(user_id=user.id, tier="free", status="active")
     await db_session.commit()
 
     key_id = key.id
-    sub_id = sub.id
 
-    # Act -- delete the parent user; CASCADE should remove api_key and subscription
+    # Act -- delete the parent user; CASCADE should remove the api_key
     await db_session.delete(user)
     await db_session.commit()
 
@@ -211,12 +199,6 @@ async def test_migration_002_foreign_keys_cascade_on_delete_user_removes_keys_an
         text("SELECT id FROM api_keys WHERE id = :id").bindparams(id=key_id)
     )
     assert result_key.fetchone() is None, "ApiKey was not cascaded on user delete"
-
-    # Assert -- subscription gone
-    result_sub = await db_session.execute(
-        text("SELECT id FROM subscriptions WHERE id = :id").bindparams(id=sub_id)
-    )
-    assert result_sub.fetchone() is None, "Subscription was not cascaded on user delete"
 
 
 @pytest.mark.integration

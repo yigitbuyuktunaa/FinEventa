@@ -4,8 +4,7 @@ All models use Mapped[]/mapped_column() syntax (SQLAlchemy 2.0 style).
 Relationships are defined with Mapped[] type annotations.
 
 Sprint 0 scope: Company, KapNotification, KapEnrichment.
-Sprint 1 scope: User, ApiKey, Subscription, ApiUsage.
-Sprint 1+ scope: FinancialAnalysis.
+Sprint 1 scope: User, ApiKey, ApiUsage.
 Sprint 3 scope: SecCompany.
 
 Refer to README.md Section 6 (Veri Modeli) for the canonical DDL.
@@ -290,7 +289,7 @@ class SecCompany(TimestampMixin, Base):
 # Sprint 1: Auth foundation
 # ---------------------------------------------------------------------------
 
-# Tier values shared between ApiKey and Subscription.
+# Tier values used by ApiKey.
 # Kept as a module-level constant so the CheckConstraint SQL is written once.
 _TIER_CHECK = "tier IN ('free', 'hobby', 'startup', 'pro', 'enterprise')"
 
@@ -322,11 +321,6 @@ class User(TimestampMixin, Base):
 
     api_keys: Mapped[list["ApiKey"]] = relationship(
         "ApiKey",
-        back_populates="user",
-        lazy="noload",
-    )
-    subscriptions: Mapped[list["Subscription"]] = relationship(
-        "Subscription",
         back_populates="user",
         lazy="noload",
     )
@@ -400,65 +394,6 @@ class ApiKey(TimestampMixin, Base):
         CheckConstraint(
             "status IN ('active', 'revoked')",
             name="ck_api_keys_status",
-        ),
-    )
-
-
-class Subscription(TimestampMixin, Base):
-    """Stripe-backed subscription for a user.
-
-    stripe_customer_id and stripe_subscription_id are nullable on creation
-    because the row is opened before the Stripe API call completes.  They are
-    backfilled by the webhook handler on the first invoice.succeeded event.
-    """
-
-    __tablename__ = "subscriptions"
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    tier: Mapped[str] = mapped_column(String(20), nullable=False)
-    # NOTE: Do not include in structured logs. Stripe IDs are not PII per
-    # se, but Stripe's docs recommend treating them as sensitive identifiers.
-    # nullable=True + unique=True: PostgreSQL allows multiple NULLs because
-    # NULLs are not equal under uniqueness. Intentional: signup creates the
-    # row, Stripe IDs are populated later by webhook.
-    stripe_customer_id: Mapped[str | None] = mapped_column(
-        String(100),
-        unique=True,
-        nullable=True,
-    )
-    # NOTE: Do not include in structured logs. Stripe IDs are not PII per
-    # se, but Stripe's docs recommend treating them as sensitive identifiers.
-    # nullable=True + unique=True: PostgreSQL allows multiple NULLs because
-    # NULLs are not equal under uniqueness. Intentional: signup creates the
-    # row, Stripe IDs are populated later by webhook.
-    stripe_subscription_id: Mapped[str | None] = mapped_column(
-        String(100),
-        unique=True,
-        nullable=True,
-    )
-    status: Mapped[str] = mapped_column(String(20), nullable=False)
-    current_period_end: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-
-    user: Mapped["User"] = relationship(
-        "User",
-        back_populates="subscriptions",
-        lazy="noload",
-    )
-
-    __table_args__ = (
-        CheckConstraint(_TIER_CHECK, name="ck_subscriptions_tier"),
-        CheckConstraint(
-            "status IN ('active', 'canceled', 'past_due', 'incomplete', 'trialing')",
-            name="ck_subscriptions_status",
         ),
     )
 
