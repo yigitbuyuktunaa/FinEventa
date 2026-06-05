@@ -159,11 +159,23 @@ limits are configured in `app/middleware/rate_limit.py`. See
 
 ---
 
+## Connect an AI Agent (MCP)
+
+The [`mcp-server/`](mcp-server/) package ships a ready-to-use MCP server that
+exposes FinEventa as 6 tools and a taxonomy resource. Wire it into Claude Desktop
+or Cursor in under five minutes:
+
+```bash
+pip install -e ./mcp-server
+# Then add "fineventa-mcp" to your claude_desktop_config.json or ~/.cursor/mcp.json.
+```
+
+Full setup guide, config JSON blocks, and tool reference: [`mcp-server/README.md`](mcp-server/README.md).
+
+---
+
 ## Coming Next
 
-- **MCP server (Sprint 4B, in progress)** -- exposes your FinEventa instance as
-  a Model Context Protocol (MCP) tool so AI agents like Claude Desktop and Cursor
-  can query filings directly without custom integration code.
 - Python SDK -- typed client wrapping the REST API.
 - WebSocket streaming -- real-time filing events as they are ingested.
 - Historical backfill scripts -- seed months of SEC EDGAR and TCMB data on first run.
