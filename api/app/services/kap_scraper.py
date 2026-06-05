@@ -10,8 +10,10 @@ Two operating modes:
 The env var KAP_FIXTURE_MODE=1 forces fixture mode at the session factory level;
 the service itself is mode-agnostic and only cares about fixture_dir.
 
-WAF note: the /api/ path blocks datacenter IPs. Production must run from a
-residential/Turkish IP. Tests use fixture mode exclusively.
+WAF note: the /api/ path uses Cloudflare WAF with JA3 TLS fingerprint checks.
+Plain httpx (OpenSSL) is detected and tarpitted. The live fetch uses curl_cffi
+to impersonate Chrome's real TLS fingerprint, bypassing JA3 inspection.
+Tests use fixture mode exclusively and never touch the network.
 """
 
 import asyncio
@@ -25,6 +27,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+from curl_cffi.requests import AsyncSession
+from curl_cffi.requests.errors import RequestsError
 
 from app.db.repositories.kap import KapNotificationRepository
 from app.exceptions import UpstreamError
@@ -110,11 +114,16 @@ class KapScraper:
     ) -> None:
         """
         Args:
-            http_client:       Shared async httpx client (caller owns lifecycle).
+            http_client:       Kept for interface compatibility with KapAdapter
+                               and the source registry; the live fetch path no
+                               longer uses it (curl_cffi manages its own session
+                               for TLS impersonation). Caller still owns the
+                               lifecycle.
             notification_repo: Repository for kap_notifications table.
             fixture_dir:       If set, read from local fixture files instead of
                                hitting KAP. Set to None for production mode.
         """
+        # Stored for interface compatibility; live fetch uses curl_cffi instead.
         self._client = http_client
         self._repo = notification_repo
         self._fixture_dir = fixture_dir
@@ -253,17 +262,20 @@ class KapScraper:
     # Internal helpers
     # ---------------------------------------------------------------------- #
 
-    async def _fetch_with_retry(self, url: str) -> httpx.Response:
-        """GET url with exponential backoff on network/HTTP errors.
+    async def _fetch_with_retry(self, url: str) -> Any:
+        """GET url via curl_cffi with Chrome TLS impersonation and exponential backoff.
 
-        Retries on httpx.HTTPError and httpx.TimeoutException only.
-        Other exceptions propagate immediately.
+        Uses a fresh AsyncSession per attempt so that WAF TLS session state does
+        not carry over between retries. Retries on RequestsError (covers network
+        errors, connection resets, and timeouts from curl_cffi). Other exceptions
+        propagate immediately.
 
         Args:
             url: Absolute URL to fetch.
 
         Returns:
-            Successful httpx.Response.
+            Successful curl_cffi Response object (has .json(), .raise_for_status(),
+            .status_code, .content, .text).
 
         Raises:
             UpstreamError: After RETRY_COUNT exhausted retries.
@@ -271,15 +283,18 @@ class KapScraper:
         last_exc: Exception | None = None
         for attempt in range(RETRY_COUNT):
             try:
-                response = await self._client.get(
-                    url,
-                    timeout=HTTP_TIMEOUT_SECONDS,
-                    headers=_BROWSER_HEADERS,
-                    follow_redirects=True,
-                )
+                # A new AsyncSession per attempt ensures a fresh TLS handshake,
+                # which prevents stale session state from poisoning retries.
+                async with AsyncSession() as session:
+                    response = await session.get(
+                        url,
+                        headers=_BROWSER_HEADERS,
+                        impersonate="chrome",
+                        timeout=HTTP_TIMEOUT_SECONDS,
+                    )
                 response.raise_for_status()
                 return response
-            except (httpx.HTTPError, httpx.TimeoutException) as exc:
+            except RequestsError as exc:
                 last_exc = exc
                 if attempt == RETRY_COUNT - 1:
                     break
