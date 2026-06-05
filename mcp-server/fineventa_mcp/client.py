@@ -94,9 +94,7 @@ class FineventaClient:
         try:
             payload: object = response.json()
         except (ValueError, httpx.DecodingError) as exc:
-            raise FineventaError(
-                f"FinEventa API returned malformed JSON for {path}."
-            ) from exc
+            raise FineventaError(f"FinEventa API returned malformed JSON for {path}.") from exc
         if not isinstance(payload, dict):
             raise FineventaError(f"Unexpected response shape from FinEventa API: {path}.")
         return payload
