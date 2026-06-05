@@ -1,19 +1,16 @@
 """KAP (Kamuyu Aydinlatma Platformu) scraper service.
 
 Fetches disclosure notifications from KAP's JSON API endpoint:
-  https://www.kap.org.tr/tr/api/disclosures
+  POST https://www.kap.org.tr/tr/api/disclosure/list/main
 
 Two operating modes:
-  - Production mode: live HTTP fetch from KAP's JSON API (fixture_dir is None).
+  - Production mode: live HTTP POST to KAP's JSON API (fixture_dir is None).
   - Fixture mode:    reads from a local JSON file in fixture_dir (CI-safe).
 
 The env var KAP_FIXTURE_MODE=1 forces fixture mode at the session factory level;
 the service itself is mode-agnostic and only cares about fixture_dir.
 
-WAF note: the /api/ path uses Cloudflare WAF with JA3 TLS fingerprint checks.
-Plain httpx (OpenSSL) is detected and tarpitted. The live fetch uses curl_cffi
-to impersonate Chrome's real TLS fingerprint, bypassing JA3 inspection.
-Tests use fixture mode exclusively and never touch the network.
+No WAF workaround is needed. Plain httpx works against this endpoint.
 """
 
 import asyncio
@@ -27,8 +24,6 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
-from curl_cffi.requests import AsyncSession
-from curl_cffi.requests.errors import RequestsError
 
 from app.db.repositories.kap import KapNotificationRepository
 from app.exceptions import UpstreamError
@@ -39,7 +34,11 @@ from app.utils.logging import get_logger
 # --------------------------------------------------------------------------- #
 
 KAP_BASE_URL: str = "https://www.kap.org.tr"
-KAP_DISCLOSURES_PATH: str = "/tr/api/disclosures"
+KAP_DISCLOSURE_LIST_PATH: str = "/tr/api/disclosure/list/main"
+
+# Member type codes sent in the POST body.
+# IGS = listed companies (Ihrac Edilmis Menkul Kiymetler); DDK = other KAP members.
+KAP_MEMBER_TYPES: list[str] = ["IGS", "DDK"]
 
 HTTP_TIMEOUT_SECONDS: float = 10.0
 RETRY_COUNT: int = 3
@@ -59,13 +58,11 @@ USER_AGENT: str = (
     "Chrome/120.0.0.0 Safari/537.36"
 )
 
-# Browser-like headers required by KAP's WAF; bare clients are rejected.
+# Content-Type is required for the POST body to be parsed server-side.
 _BROWSER_HEADERS: dict[str, str] = {
+    "Content-Type": "application/json",
     "User-Agent": USER_AGENT,
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-    "Referer": "https://www.kap.org.tr/tr/bildirim-sorgu",
-    "X-Requested-With": "XMLHttpRequest",
+    "Accept": "application/json",
 }
 
 
@@ -114,16 +111,12 @@ class KapScraper:
     ) -> None:
         """
         Args:
-            http_client:       Kept for interface compatibility with KapAdapter
-                               and the source registry; the live fetch path no
-                               longer uses it (curl_cffi manages its own session
-                               for TLS impersonation). Caller still owns the
-                               lifecycle.
+            http_client:       Injected httpx.AsyncClient used for live fetches.
+                               Caller owns the lifecycle.
             notification_repo: Repository for kap_notifications table.
             fixture_dir:       If set, read from local fixture files instead of
                                hitting KAP. Set to None for production mode.
         """
-        # Stored for interface compatibility; live fetch uses curl_cffi instead.
         self._client = http_client
         self._repo = notification_repo
         self._fixture_dir = fixture_dir
@@ -137,17 +130,23 @@ class KapScraper:
         """Return the raw KAP API response as a list.
 
         In fixture mode reads from disk. In production mode calls:
-          GET https://www.kap.org.tr/tr/api/disclosures
-        with browser-like headers required by the WAF.
+          POST https://www.kap.org.tr/tr/api/disclosure/list/main
+        with today's date range (Europe/Istanbul) and plain httpx.
 
         Returns:
-            JSON array from the API; each element has a nested 'basic' object.
+            JSON array from the API; each element has a nested 'disclosureBasic' object.
         """
         if self._fixture_dir is not None:
             return self._load_fixture()
 
-        url = f"{KAP_BASE_URL}{KAP_DISCLOSURES_PATH}"
-        response = await self._fetch_with_retry(url)
+        today_str = datetime.now(ZoneInfo("Europe/Istanbul")).date().strftime("%d.%m.%Y")
+        body: dict[str, Any] = {
+            "fromDate": today_str,
+            "toDate": today_str,
+            "memberTypes": KAP_MEMBER_TYPES,
+        }
+        url = f"{KAP_BASE_URL}{KAP_DISCLOSURE_LIST_PATH}"
+        response = await self._fetch_with_retry(url, json_body=body)
         data: list[Any] = response.json()
         return data
 
@@ -160,7 +159,7 @@ class KapScraper:
 
         Args:
             raw:   The value returned by fetch_latest() -- a list in the real
-                   API shape (each element has a 'basic' sub-object).
+                   API shape (each element has a 'disclosureBasic' sub-object).
             limit: Maximum number of parsed notifications to return.
 
         Returns:
@@ -262,20 +261,18 @@ class KapScraper:
     # Internal helpers
     # ---------------------------------------------------------------------- #
 
-    async def _fetch_with_retry(self, url: str) -> Any:
-        """GET url via curl_cffi with Chrome TLS impersonation and exponential backoff.
+    async def _fetch_with_retry(self, url: str, json_body: dict[str, Any]) -> httpx.Response:
+        """POST url via httpx with exponential backoff.
 
-        Uses a fresh AsyncSession per attempt so that WAF TLS session state does
-        not carry over between retries. Retries on RequestsError (covers network
-        errors, connection resets, and timeouts from curl_cffi). Other exceptions
+        Retries on httpx.HTTPError and httpx.TimeoutException. Other exceptions
         propagate immediately.
 
         Args:
-            url: Absolute URL to fetch.
+            url:       Absolute URL to POST to.
+            json_body: Request body serialised as JSON.
 
         Returns:
-            Successful curl_cffi Response object (has .json(), .raise_for_status(),
-            .status_code, .content, .text).
+            Successful httpx.Response object.
 
         Raises:
             UpstreamError: After RETRY_COUNT exhausted retries.
@@ -283,18 +280,15 @@ class KapScraper:
         last_exc: Exception | None = None
         for attempt in range(RETRY_COUNT):
             try:
-                # A new AsyncSession per attempt ensures a fresh TLS handshake,
-                # which prevents stale session state from poisoning retries.
-                async with AsyncSession() as session:
-                    response = await session.get(
-                        url,
-                        headers=_BROWSER_HEADERS,
-                        impersonate="chrome",
-                        timeout=HTTP_TIMEOUT_SECONDS,
-                    )
+                response = await self._client.post(
+                    url,
+                    json=json_body,
+                    headers=_BROWSER_HEADERS,
+                    timeout=HTTP_TIMEOUT_SECONDS,
+                )
                 response.raise_for_status()
                 return response
-            except RequestsError as exc:
+            except (httpx.HTTPError, httpx.TimeoutException) as exc:
                 last_exc = exc
                 if attempt == RETRY_COUNT - 1:
                     break
@@ -314,7 +308,7 @@ class KapScraper:
         """Read the JSON fixture file from fixture_dir.
 
         The fixture must be a JSON array in the real KAP API shape
-        (list of objects each with a 'basic' sub-object).
+        (list of objects each with a 'disclosureBasic' sub-object).
 
         Returns:
             Parsed list from the fixture file.
@@ -338,12 +332,12 @@ class KapScraper:
     def _parse_api_response(self, data: list[Any], limit: int) -> list[ParsedNotification]:
         """Parse the KAP JSON API response into ParsedNotification objects.
 
-        Each element in the API array has a nested 'basic' object containing
-        the disclosure fields. Per-item failures log a warning and continue;
-        the batch is never aborted on a single bad row.
+        Each element in the API array has a nested 'disclosureBasic' object
+        containing the disclosure fields. Per-item failures log a warning and
+        continue; the batch is never aborted on a single bad row.
 
         Args:
-            data:  The JSON array returned by the /tr/api/disclosures endpoint.
+            data:  The JSON array returned by the POST /tr/api/disclosure/list/main endpoint.
             limit: Maximum number of results to return.
 
         Returns:
@@ -358,7 +352,16 @@ class KapScraper:
             if len(results) >= limit:
                 break
 
-            basic: dict[str, Any] = item.get("basic", {})
+            raw_basic = item.get("disclosureBasic")
+            if not isinstance(raw_basic, dict):
+                self._logger.warning(
+                    "kap_api_row_skipped",
+                    reason="missing or invalid disclosureBasic",
+                    item_preview=str(item)[:120],
+                )
+                continue
+
+            basic: dict[str, Any] = raw_basic
 
             # kap_id is required; skip without it.
             disclosure_index = basic.get("disclosureIndex")
@@ -373,8 +376,10 @@ class KapScraper:
             kap_id = str(disclosure_index)
 
             ticker = self._extract_ticker(basic)
-            subject = (basic.get("summary") or "")[:SUBJECT_MAX_LEN] or None
-            content = basic.get("summary") or None
+
+            # Prefer title for subject (human-readable heading), fall back to summary.
+            subject = (basic.get("title") or basic.get("summary") or "")[:SUBJECT_MAX_LEN] or None
+            content = basic.get("summary") or basic.get("title") or None
 
             published_at = self._parse_date(basic.get("publishDate", ""))
             if published_at is None:
@@ -402,23 +407,23 @@ class KapScraper:
         return results
 
     def _extract_ticker(self, basic: dict[str, Any]) -> str | None:
-        """Extract and normalise the ticker from a 'basic' object.
+        """Extract and normalise the ticker from a 'disclosureBasic' object.
 
-        Prefers stockCodes; falls back to relatedStocks when stockCodes is
-        empty. When the field contains multiple comma-separated codes, only
-        the first is taken. Result is upper-cased and capped at TICKER_MAX_LEN.
+        Prefers stockCode (singular); falls back to relatedStocks when stockCode
+        is absent or null. When the field contains multiple comma-separated codes,
+        only the first is taken. Result is upper-cased and capped at TICKER_MAX_LEN.
 
         Args:
-            basic: The 'basic' sub-object from a single API array element.
+            basic: The 'disclosureBasic' sub-object from a single API array element.
 
         Returns:
-            Normalised ticker string, or None when both fields are empty.
+            Normalised ticker string, or None when both fields are absent/null/empty.
         """
-        raw = basic.get("stockCodes") or basic.get("relatedStocks") or ""
-        if not raw or not raw.strip():
+        raw = basic.get("stockCode") or basic.get("relatedStocks") or ""
+        if not raw or not str(raw).strip():
             return None
-        # Take first token when multiple codes are present ("AKBNK, GARAN").
-        first = raw.split(",")[0].strip().upper()
+        # Take first token when multiple codes are present ("AKBNK,GARAN").
+        first = str(raw).split(",")[0].strip().upper()
         return first[:TICKER_MAX_LEN] or None
 
     def _parse_date(self, date_str: str) -> datetime | None:
@@ -430,13 +435,13 @@ class KapScraper:
           "09.05.2026 09:45:32"    absolute datetime with seconds
           "09.05.2026 09:45"       absolute datetime without seconds
           "09.05.2026"             date only; time defaults to 00:00:00
-          "Bugün 10:12"            relative today (also "Bugun" ASCII variant)
-          "Bugün 10:12:05"         relative today with seconds
-          "Bugün"                  relative today, no time (defaults to 00:00)
-          "Dün 10:12"              relative yesterday (also "Dun" ASCII variant)
+          "Bugun 10:12"            relative today (also "Buguen" ASCII variant)
+          "Bugun 10:12:05"         relative today with seconds
+          "Bugun"                  relative today, no time (defaults to 00:00)
+          "Dun 10:12"              relative yesterday (also "Duen" ASCII variant)
 
         Args:
-            date_str: Raw publishDate value from the API 'basic' object.
+            date_str: Raw publishDate value from the API 'disclosureBasic' object.
 
         Returns:
             UTC datetime, or None if parsing fails.

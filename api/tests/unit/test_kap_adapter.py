@@ -130,7 +130,7 @@ async def test_kap_adapter_maps_kap_id_to_external_id(
 async def test_kap_adapter_first_filing_has_correct_external_id_and_ticker(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- fixture[0] has disclosureIndex=1493754, stockCodes="AKBNK"
+    # Arrange -- fixture[0] has disclosureIndex=1614109, stockCode="AKBNK"
     adapter = _make_adapter(kap_fixture_dir)
 
     # Act
@@ -138,7 +138,7 @@ async def test_kap_adapter_first_filing_has_correct_external_id_and_ticker(
 
     # Assert -- spot-check the first fixture entry
     first = filings[0]
-    assert first.external_id == "1493754"
+    assert first.external_id == "1614109"
     assert first.ticker == "AKBNK"
     assert first.source == "kap"
 
@@ -153,7 +153,7 @@ async def test_kap_adapter_preserves_ticker_subject_content(
     # Act
     filings = await adapter.fetch_latest(limit=50)
 
-    # Assert -- fields are mapped from the fixture's first entry (not dropped)
+    # Assert -- subject comes from title field; content comes from summary field
     first = filings[0]
     assert first.ticker == "AKBNK"
     assert first.subject == "Finansal Tablolar ve Bagimsiz Denetci Raporu"

@@ -28,7 +28,7 @@ from app.services.kap_scraper import KapScraper
 
 # Tickers that appear in the JSON fixture.
 # Must be seeded into the companies table before any scraper test.
-_FIXTURE_TICKERS = ["AKBNK", "THYAO", "EREGL", "GARAN", "BIMAS"]
+_FIXTURE_TICKERS = ["AKBNK", "THYAO", "GARAN", "TUPRS", "BIMAS"]
 
 
 # ---------------------------------------------------------------------------
@@ -151,9 +151,9 @@ async def test_scraper_run_once_stores_notification_fields_correctly(
     await scraper.run_once(limit=50)
     await db_session.commit()
 
-    # Assert -- spot-check the first fixture notification (AKBNK, disclosureIndex 1493754)
+    # Assert -- spot-check the first fixture notification (AKBNK, disclosureIndex 1614109)
     repo = KapNotificationRepository(db_session)
-    notif = await repo.get_by_kap_id("1493754")
+    notif = await repo.get_by_kap_id("1614109")
 
     assert notif is not None
     assert notif.ticker == "AKBNK"
