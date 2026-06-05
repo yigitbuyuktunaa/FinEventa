@@ -15,7 +15,6 @@ import pytest
 
 from app.db.repositories.kap import KapNotificationRepository
 from app.services.kap_scraper import (
-    FIXTURE_HTML_NAME,
     KapScraper,
     ParsedNotification,
     ScraperRunResult,
@@ -56,7 +55,7 @@ def _make_notification(kap_id: str = "900001", ticker: str = "AKBNK") -> ParsedN
 
 
 @pytest.mark.unit
-async def test_fetch_latest_returns_dict_when_json_fixture_exists(
+async def test_fetch_latest_returns_list_when_json_fixture_exists(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange
@@ -65,26 +64,11 @@ async def test_fetch_latest_returns_dict_when_json_fixture_exists(
     # Act
     raw = await scraper.fetch_latest()
 
-    # Assert
-    assert isinstance(raw, dict)
-    assert "notifications" in raw
-
-
-@pytest.mark.unit
-async def test_fetch_latest_returns_string_when_only_html_fixture_exists(
-    tmp_path: Path,
-) -> None:
-    # Arrange -- fixture dir with only an HTML file (no JSON)
-    html_path = tmp_path / FIXTURE_HTML_NAME
-    html_path.write_text("<html><body>test</body></html>", encoding="utf-8")
-    scraper = _make_scraper(tmp_path)
-
-    # Act
-    raw = await scraper.fetch_latest()
-
-    # Assert
-    assert isinstance(raw, str)
-    assert "test" in raw
+    # Assert -- real API shape: a JSON array
+    assert isinstance(raw, list)
+    assert len(raw) > 0
+    # Each element has a 'basic' sub-object
+    assert "basic" in raw[0]
 
 
 @pytest.mark.unit
@@ -100,227 +84,360 @@ async def test_fetch_latest_raises_file_not_found_when_fixture_dir_is_empty(
 
 
 # ---------------------------------------------------------------------------
-# parse_notification_list -- HTML path
+# _parse_api_response -- field mapping
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-async def test_parse_html_returns_notifications_when_table_has_rows(
+async def test_parse_api_response_maps_disclosure_index_to_kap_id(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange
     scraper = _make_scraper(kap_fixture_dir)
-    html_content = (kap_fixture_dir / FIXTURE_HTML_NAME).read_text(encoding="utf-8")
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 1493754,
+                "stockCodes": "AKBNK",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 09:45:32",
+            }
+        }
+    ]
 
     # Act
-    notifications = scraper._parse_html(html_content, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
     # Assert
-    assert len(notifications) > 0
-    first = notifications[0]
-    assert first.kap_id
-    assert first.published_at.tzinfo is not None  # must be timezone-aware
+    assert len(results) == 1
+    assert results[0].kap_id == "1493754"
 
 
 @pytest.mark.unit
-async def test_parse_html_returns_empty_list_when_no_rows(
+async def test_parse_api_response_maps_stock_codes_to_ticker(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange
-    empty_html = """
-    <html><body>
-      <table>
-        <thead>
-          <tr>
-            <th>checkbox</th><th>#</th><th>Tarih</th><th>Kod</th>
-            <th>Sirket</th><th>Tip</th><th>Konu</th><th>Ozet</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr><td colspan="12">Bildirim bulunamadi</td></tr>
-        </tbody>
-      </table>
-    </body></html>
-    """
     scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 1,
+                "stockCodes": "AKBNK",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 09:00",
+            }
+        }
+    ]
 
     # Act
-    notifications = scraper._parse_html(empty_html, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
     # Assert
-    assert notifications == []
+    assert results[0].ticker == "AKBNK"
 
 
 @pytest.mark.unit
-async def test_parse_html_returns_empty_list_when_no_disclosure_table_found(
-    kap_fixture_dir: Path,
-) -> None:
-    # Arrange -- HTML with a table but missing the required Tarih/Kod/Konu headers
-    html_without_table = "<html><body><p>No table here</p></body></html>"
-    scraper = _make_scraper(kap_fixture_dir)
-
-    # Act
-    notifications = scraper._parse_html(html_without_table, limit=50)
-
-    # Assert
-    assert notifications == []
-
-
-@pytest.mark.unit
-async def test_parse_html_respects_limit_parameter(
-    kap_fixture_dir: Path,
-) -> None:
-    # Arrange -- fixture has 5 notifications; ask for only 2
-    html_content = (kap_fixture_dir / FIXTURE_HTML_NAME).read_text(encoding="utf-8")
-    scraper = _make_scraper(kap_fixture_dir)
-
-    # Act
-    notifications = scraper._parse_html(html_content, limit=2)
-
-    # Assert
-    assert len(notifications) == 2
-
-
-@pytest.mark.unit
-async def test_parse_html_extracts_ticker_in_uppercase(
+async def test_parse_api_response_maps_summary_to_subject_and_content(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange
-    html_content = (kap_fixture_dir / FIXTURE_HTML_NAME).read_text(encoding="utf-8")
     scraper = _make_scraper(kap_fixture_dir)
+    summary_text = "Finansal Tablolar ve Bagimsiz Denetci Raporu"
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 2,
+                "stockCodes": "AKBNK",
+                "relatedStocks": "",
+                "summary": summary_text,
+                "publishDate": "09.05.2026 09:00",
+            }
+        }
+    ]
 
     # Act
-    notifications = scraper._parse_html(html_content, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
     # Assert
-    for notif in notifications:
-        if notif.ticker is not None:
-            assert notif.ticker == notif.ticker.upper(), (
-                f"Ticker '{notif.ticker}' should be uppercase"
-            )
+    assert results[0].subject == summary_text
+    assert results[0].content == summary_text
 
 
 @pytest.mark.unit
-async def test_parse_html_extracts_pdf_urls_as_absolute_urls(
+async def test_parse_api_response_raw_html_is_none(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- AKBNK row in fixture has a relative PDF href
-    html_content = (kap_fixture_dir / FIXTURE_HTML_NAME).read_text(encoding="utf-8")
+    # Arrange
     scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 3,
+                "stockCodes": "THYAO",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 10:00",
+            }
+        }
+    ]
 
     # Act
-    notifications = scraper._parse_html(html_content, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
-    # Assert -- every PDF URL must start with http
-    for notif in notifications:
-        for url in notif.pdf_urls:
-            assert url.startswith("http"), f"Expected absolute URL, got: {url}"
+    # Assert -- the list endpoint has no HTML
+    assert results[0].raw_html is None
+
+
+@pytest.mark.unit
+async def test_parse_api_response_pdf_urls_is_empty_list(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange
+    scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 4,
+                "stockCodes": "EREGL",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 11:00",
+            }
+        }
+    ]
+
+    # Act
+    results = scraper._parse_api_response(data, limit=10)
+
+    # Assert -- the list endpoint provides no attachment URLs
+    assert results[0].pdf_urls == []
 
 
 # ---------------------------------------------------------------------------
-# parse_notification_list -- JSON path
+# _parse_api_response -- multi-code and fallback ticker
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-async def test_parse_json_returns_notifications_when_payload_valid(
+async def test_parse_api_response_takes_first_ticker_when_multiple_codes(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- "AKBNK, GARAN" -> only "AKBNK" taken
+    scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 5,
+                "stockCodes": "AKBNK, GARAN",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 12:00",
+            }
+        }
+    ]
+
+    # Act
+    results = scraper._parse_api_response(data, limit=10)
+
+    # Assert
+    assert results[0].ticker == "AKBNK"
+
+
+@pytest.mark.unit
+async def test_parse_api_response_falls_back_to_related_stocks_when_stock_codes_empty(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- stockCodes empty, relatedStocks has the ticker
+    scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 6,
+                "stockCodes": "",
+                "relatedStocks": "TUPRS",
+                "summary": "Test",
+                "publishDate": "09.05.2026 13:00",
+            }
+        }
+    ]
+
+    # Act
+    results = scraper._parse_api_response(data, limit=10)
+
+    # Assert
+    assert results[0].ticker == "TUPRS"
+
+
+@pytest.mark.unit
+async def test_parse_api_response_ticker_is_none_when_both_code_fields_empty(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange
     scraper = _make_scraper(kap_fixture_dir)
-    raw = await scraper.fetch_latest()  # returns the JSON fixture dict
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 7,
+                "stockCodes": "",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 13:30",
+            }
+        }
+    ]
 
     # Act
-    notifications = await scraper.parse_notification_list(raw, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
     # Assert
-    assert len(notifications) == 5  # fixture has exactly 5 entries
-    assert all(n.kap_id for n in notifications)
+    assert results[0].ticker is None
+
+
+# ---------------------------------------------------------------------------
+# _parse_api_response -- row skipping
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-async def test_parse_json_published_at_is_converted_to_utc(
+async def test_parse_api_response_skips_row_with_warning_when_disclosure_index_missing(
+    kap_fixture_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange -- item has no disclosureIndex
+    scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "stockCodes": "AKBNK",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "09.05.2026 09:00",
+            }
+        },
+        {
+            "basic": {
+                "disclosureIndex": 9,
+                "stockCodes": "THYAO",
+                "relatedStocks": "",
+                "summary": "Valid",
+                "publishDate": "09.05.2026 10:00",
+            }
+        },
+    ]
+    warnings_logged: list[str] = []
+
+    def _spy_warning(event: str, **kwargs: object) -> None:
+        warnings_logged.append(event)
+
+    monkeypatch.setattr(scraper._logger, "warning", _spy_warning)
+
+    # Act
+    results = scraper._parse_api_response(data, limit=10)
+
+    # Assert -- only the valid row is returned; a warning was logged for the bad one
+    assert len(results) == 1
+    assert results[0].kap_id == "9"
+    assert any("kap_api_row_skipped" in w for w in warnings_logged)
+
+
+@pytest.mark.unit
+async def test_parse_api_response_skips_row_with_warning_when_publish_date_unparseable(
+    kap_fixture_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {
+            "basic": {
+                "disclosureIndex": 10,
+                "stockCodes": "AKBNK",
+                "relatedStocks": "",
+                "summary": "Test",
+                "publishDate": "not-a-date",
+            }
+        },
+    ]
+    warnings_logged: list[str] = []
+
+    def _spy_warning(event: str, **kwargs: object) -> None:
+        warnings_logged.append(event)
+
+    monkeypatch.setattr(scraper._logger, "warning", _spy_warning)
+
+    # Act
+    results = scraper._parse_api_response(data, limit=10)
+
+    # Assert
+    assert results == []
+    assert any("kap_api_row_skipped" in w for w in warnings_logged)
+
+
+# ---------------------------------------------------------------------------
+# _parse_api_response -- limit
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_parse_api_response_respects_limit_parameter(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- fixture timestamps are +03:00 (Istanbul); must be stored as UTC
+    # Arrange -- fixture has 5 notifications; ask for only 3
     scraper = _make_scraper(kap_fixture_dir)
     raw = await scraper.fetch_latest()
 
     # Act
-    notifications = await scraper.parse_notification_list(raw, limit=50)
+    results = scraper._parse_api_response(raw, limit=3)
 
     # Assert
-    for notif in notifications:
-        assert notif.published_at.tzinfo == UTC, f"Expected UTC, got {notif.published_at.tzinfo}"
+    assert len(results) == 3
 
 
 @pytest.mark.unit
-async def test_parse_json_skips_rows_with_missing_kap_id(
+async def test_parse_api_response_skipped_rows_do_not_consume_limit(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- inject a malformed item into the payload
-    data = {
-        "notifications": [
-            # Valid row
-            {
-                "kap_id": "999001",
-                "ticker": "AKBNK",
-                "subject": "Test",
-                "content": "Body",
-                "pdf_urls": [],
-                "published_at": "2026-05-09T09:00:00+03:00",
-            },
-            # Invalid row -- missing kap_id key
-            {
-                "ticker": "THYAO",
-                "subject": "Missing ID",
-                "pdf_urls": [],
-                "published_at": "2026-05-09T10:00:00+03:00",
-            },
-        ]
-    }
+    # Arrange -- a bad row first, then two good rows; limit=2 must return both
+    # good rows (slicing data[:limit] up front would have dropped the second).
     scraper = _make_scraper(kap_fixture_dir)
+    data = [
+        {"basic": {"companyName": "NO INDEX"}},  # skipped: missing disclosureIndex
+        {"basic": {"disclosureIndex": 1, "summary": "A", "publishDate": "09.05.2026"}},
+        {"basic": {"disclosureIndex": 2, "summary": "B", "publishDate": "09.05.2026"}},
+    ]
 
     # Act
-    notifications = scraper._parse_json_fixture(data, limit=50)
+    results = scraper._parse_api_response(data, limit=2)
 
-    # Assert -- only the valid row is returned
-    assert len(notifications) == 1
-    assert notifications[0].kap_id == "999001"
+    # Assert -- both good rows survive despite the leading bad row
+    assert [r.kap_id for r in results] == ["1", "2"]
 
 
 @pytest.mark.unit
-async def test_parse_json_skips_rows_with_invalid_date(
+async def test_parse_api_response_skips_row_when_basic_key_absent(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange
-    data = {
-        "notifications": [
-            {
-                "kap_id": "888001",
-                "ticker": "EREGL",
-                "subject": "Test",
-                "pdf_urls": [],
-                "published_at": "not-a-date",
-            }
-        ]
-    }
+    # Arrange -- an item with no "basic" object at all
     scraper = _make_scraper(kap_fixture_dir)
+    data = [{"notBasic": {}}, {"basic": {"disclosureIndex": 5, "publishDate": "09.05.2026"}}]
 
     # Act
-    notifications = scraper._parse_json_fixture(data, limit=50)
+    results = scraper._parse_api_response(data, limit=10)
 
-    # Assert
-    assert notifications == []
+    # Assert -- the no-basic item is skipped, the valid one survives
+    assert [r.kap_id for r in results] == ["5"]
 
 
 # ---------------------------------------------------------------------------
-# parse_date
+# _parse_date -- all accepted formats
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-async def test_parse_date_converts_istanbul_time_to_utc(
+async def test_parse_date_converts_absolute_datetime_with_seconds_to_utc(
     kap_fixture_dir: Path,
 ) -> None:
     # Arrange -- KAP displays times in Turkey/Istanbul (UTC+3)
@@ -333,38 +450,189 @@ async def test_parse_date_converts_istanbul_time_to_utc(
     assert result is not None
     assert result.hour == 6
     assert result.minute == 45
+    assert result.second == 32
     assert result.tzinfo == UTC
 
 
 @pytest.mark.unit
-async def test_parse_date_returns_none_when_format_is_unrecognizable(
+async def test_parse_date_converts_absolute_datetime_without_seconds_to_utc(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange
     scraper = _make_scraper(kap_fixture_dir)
 
-    # Act
-    result = scraper._parse_date("not-a-date-at-all")
+    result = scraper._parse_date("09.05.2026 09:45")
 
-    # Assert
-    assert result is None
+    assert result is not None
+    assert result.hour == 6
+    assert result.minute == 45
+    assert result.tzinfo == UTC
 
 
 @pytest.mark.unit
 async def test_parse_date_accepts_date_only_format(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- some KAP rows omit the time component
+    # Arrange -- some rows omit the time component
     scraper = _make_scraper(kap_fixture_dir)
 
     # Act
     result = scraper._parse_date("09.05.2026")
 
-    # Assert
+    # Assert -- midnight Istanbul (00:00+03:00) == 21:00 UTC previous day
     assert result is not None
     assert result.year == 2026
     assert result.month == 5
-    assert result.day == 8  # midnight Istanbul == previous day UTC (UTC+3 -> 21:00 UTC)
+    assert result.day == 8  # midnight Istanbul == previous day UTC
+    assert result.tzinfo == UTC
+
+
+@pytest.mark.unit
+async def test_parse_date_handles_bugun_relative_date(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- "Bugün 10:12" means today (Istanbul) at 10:12
+    scraper = _make_scraper(kap_fixture_dir)
+
+    # Act
+    result = scraper._parse_date("Bugün 10:12")
+
+    # Assert -- result is today in Istanbul at 10:12, converted to UTC
+    assert result is not None
+    assert result.tzinfo == UTC
+    # 10:12 Istanbul == 07:12 UTC
+    assert result.hour == 7
+    assert result.minute == 12
+
+
+@pytest.mark.unit
+async def test_parse_date_handles_bugun_ascii_variant(
+    kap_fixture_dir: Path,
+) -> None:
+    # "Bugun" (no umlaut) must work identically to "Bugün"
+    scraper = _make_scraper(kap_fixture_dir)
+
+    result_unicode = scraper._parse_date("Bugün 10:12")
+    result_ascii = scraper._parse_date("Bugun 10:12")
+
+    assert result_unicode is not None
+    assert result_ascii is not None
+    assert result_unicode.hour == result_ascii.hour
+    assert result_unicode.minute == result_ascii.minute
+
+
+@pytest.mark.unit
+async def test_parse_date_handles_dun_relative_date(
+    kap_fixture_dir: Path,
+) -> None:
+    # "Dün 09:00" means yesterday (Istanbul) at 09:00
+    scraper = _make_scraper(kap_fixture_dir)
+
+    result_today = scraper._parse_date("Bugün 09:00")
+    result_yesterday = scraper._parse_date("Dün 09:00")
+
+    assert result_today is not None
+    assert result_yesterday is not None
+    # Yesterday must be exactly 1 day before today at the same time
+    from datetime import timedelta
+
+    assert result_today - result_yesterday == timedelta(days=1)
+
+
+@pytest.mark.unit
+async def test_parse_date_returns_none_when_format_is_unrecognizable(
+    kap_fixture_dir: Path,
+) -> None:
+    scraper = _make_scraper(kap_fixture_dir)
+
+    result = scraper._parse_date("not-a-date-at-all")
+
+    assert result is None
+
+
+# ---------------------------------------------------------------------------
+# parse_notification_list -- end-to-end fixture flow
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_parse_notification_list_end_to_end_against_fixture(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange
+    scraper = _make_scraper(kap_fixture_dir)
+    raw = await scraper.fetch_latest()
+
+    # Act
+    notifications = await scraper.parse_notification_list(raw, limit=50)
+
+    # Assert -- fixture has 5 entries; all must parse successfully
+    assert len(notifications) == 5
+    assert all(n.kap_id for n in notifications)
+    assert all(n.published_at.tzinfo == UTC for n in notifications)
+
+
+@pytest.mark.unit
+async def test_parse_notification_list_first_entry_is_akbnk(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- fixture[0] is disclosureIndex=1493754, stockCodes="AKBNK"
+    scraper = _make_scraper(kap_fixture_dir)
+    raw = await scraper.fetch_latest()
+
+    # Act
+    notifications = await scraper.parse_notification_list(raw, limit=50)
+
+    # Assert
+    first = notifications[0]
+    assert first.kap_id == "1493754"
+    assert first.ticker == "AKBNK"
+
+
+@pytest.mark.unit
+async def test_parse_notification_list_multi_code_entry_takes_first_ticker(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- fixture[2] has stockCodes="AKBNK, GARAN"
+    scraper = _make_scraper(kap_fixture_dir)
+    raw = await scraper.fetch_latest()
+
+    # Act
+    notifications = await scraper.parse_notification_list(raw, limit=50)
+
+    # Assert -- only "AKBNK" taken
+    third = notifications[2]
+    assert third.ticker == "AKBNK"
+
+
+@pytest.mark.unit
+async def test_parse_notification_list_empty_stock_codes_uses_related_stocks(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange -- fixture[3] has stockCodes="" but relatedStocks="TUPRS"
+    scraper = _make_scraper(kap_fixture_dir)
+    raw = await scraper.fetch_latest()
+
+    # Act
+    notifications = await scraper.parse_notification_list(raw, limit=50)
+
+    # Assert
+    fourth = notifications[3]
+    assert fourth.ticker == "TUPRS"
+
+
+@pytest.mark.unit
+async def test_parse_notification_list_respects_limit(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange
+    scraper = _make_scraper(kap_fixture_dir)
+    raw = await scraper.fetch_latest()
+
+    # Act
+    notifications = await scraper.parse_notification_list(raw, limit=2)
+
+    # Assert
+    assert len(notifications) == 2
 
 
 # ---------------------------------------------------------------------------
