@@ -51,6 +51,11 @@ celery_app.conf.update(
             # 09:00 Europe/Istanbul (UTC+3, no DST since 2016)
             "schedule": crontab(hour=6, minute=0),
         },
+        "poll-sec-filings-hourly": {
+            "task": "app.workers.sec_edgar_worker.poll_sec_filings",
+            # Hourly; SEC current 8-K atom feed refreshes continuously during US market hours
+            "schedule": crontab(minute=0),
+        },
     },
     # Acknowledge the task only after it finishes (not on receipt).
     # Combined with task_reject_on_worker_lost this guarantees at-least-once
