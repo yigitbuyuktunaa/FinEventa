@@ -432,7 +432,6 @@ async def test_migration_005_notifications_endpoint_has_source_and_filing_type(
     from httpx import ASGITransport, AsyncClient
 
     from app.db.repositories.api_keys import ApiKeyRepository
-    from app.db.repositories.subscriptions import SubscriptionRepository
     from app.db.repositories.users import UserRepository
     from app.db.session import get_session
     from app.main import app as _app
@@ -442,8 +441,6 @@ async def test_migration_005_notifications_endpoint_has_source_and_filing_type(
     _fake_pw = "$2b$04$TOdKFViOlOlADUBv.itYb.F5uaVnnj4vwUPxrqNBo//yebvzFHosi"
     user_repo = UserRepository(db_session)
     user = await user_repo.create(email="t8user@fineventa.io", hashed_password=_fake_pw)
-    sub_repo = SubscriptionRepository(db_session)
-    await sub_repo.create(user_id=user.id, tier="hobby", status="active")
     full_key, prefix = generate_api_key(env="test")
     key_repo = ApiKeyRepository(db_session)
     await key_repo.create(

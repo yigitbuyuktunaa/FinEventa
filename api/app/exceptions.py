@@ -78,16 +78,6 @@ class ForbiddenError(BorsaDataError):
         super().__init__(message)
 
 
-class InvalidWebhookSignature(BorsaDataError):
-    """Raised when a Stripe webhook signature verification fails."""
-
-    code = "invalid_webhook_signature"
-    http_status = 400
-
-    def __init__(self, message: str = "Webhook signature verification failed.") -> None:
-        super().__init__(message)
-
-
 class ValidationError(BorsaDataError):
     """Raised for request payload validation failures not caught by Pydantic."""
 

@@ -40,9 +40,6 @@ def _make_auth_ctx(
         user_id=1,
         user_email="t@b.io",
         user_status="active",
-        subscription_id=None,
-        subscription_status=None,
-        subscription_tier=None,
     )
 
 

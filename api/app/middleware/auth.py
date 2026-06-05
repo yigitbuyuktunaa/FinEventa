@@ -7,7 +7,6 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.repositories.api_keys import ApiKeyRepository
-from app.db.repositories.subscriptions import SubscriptionRepository
 from app.db.repositories.users import UserRepository
 from app.db.session import get_session
 from app.exceptions import InvalidAPIKey
@@ -41,8 +40,7 @@ class AuthContext:
     DetachedInstanceError / MissingGreenlet if the session closes before
     the caller reads a field.
 
-    tier comes from ApiKey.tier (not Subscription.tier) so that Stripe
-    webhook lag does not affect access control decisions.
+    tier comes from ApiKey.tier -- the authoritative source for rate limiting.
     """
 
     api_key_id: int
@@ -51,9 +49,6 @@ class AuthContext:
     user_id: int
     user_email: str
     user_status: str
-    subscription_id: int | None
-    subscription_status: str | None
-    subscription_tier: str | None
 
 
 def _extract_bearer_token(authorization: str | None) -> str | None:
@@ -88,12 +83,10 @@ async def require_api_key(
     3. Look up the API key row by prefix (repo already filters status + expiry).
     4. Verify the full token against the stored bcrypt hash.
     5. Fetch the owning user; reject if suspended.
-    6. Fetch the user's active subscription (None is valid -- tier gate lives
-       at the endpoint layer, not here).
-    7. Stamp last_used_at and commit (sync per architect decision -- bcrypt
+    6. Stamp last_used_at and commit (sync per architect decision -- bcrypt
        already costs 100-120 ms so the extra 5-15 ms is negligible, and
        fire-and-forget creates pool pressure / SIGTERM data loss risk).
-    8. Construct AuthContext from scalar fields only, set on request.state.auth,
+    7. Construct AuthContext from scalar fields only, set on request.state.auth,
        and return it.
 
     Raises:
@@ -131,10 +124,6 @@ async def require_api_key(
     if user.status != _USER_STATUS_ACTIVE:
         raise InvalidAPIKey()
 
-    # Subscription is optional -- None means free tier or lapsed subscription.
-    sub_repo = SubscriptionRepository(session)
-    subscription = await sub_repo.get_active_by_user(api_key.user_id)
-
     # Stamp last_used_at then commit.  Sync call per architect decision (see docstring).
     await api_key_repo.update_last_used(api_key.id)
     await session.commit()
@@ -142,13 +131,10 @@ async def require_api_key(
     ctx = AuthContext(
         api_key_id=api_key.id,
         key_prefix=api_key.key_prefix,
-        tier=api_key.tier,  # authoritative source -- not subscription.tier
+        tier=api_key.tier,  # authoritative source for rate limiting
         user_id=user.id,
         user_email=user.email,
         user_status=user.status,
-        subscription_id=subscription.id if subscription else None,
-        subscription_status=subscription.status if subscription else None,
-        subscription_tier=subscription.tier if subscription else None,
     )
     request.state.auth = ctx
     return ctx

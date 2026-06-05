@@ -13,7 +13,6 @@ Sprint 0 fixtures:
 Sprint 1+ (not yet implemented):
   - async_client: httpx.AsyncClient against the FastAPI test app.
   - auth_headers: dict with a valid test API key Authorization header.
-  - mock_stripe:  MagicMock of the Stripe client.
 
 Design notes:
   - asyncio_mode = "auto" is set in pyproject.toml, so @pytest.mark.asyncio
