@@ -12,9 +12,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from curl_cffi.requests.errors import RequestsError
 
 from app.db.repositories.kap import KapNotificationRepository
 from app.services.kap_scraper import (
+    _BROWSER_HEADERS,
+    KAP_BASE_URL,
+    KAP_DISCLOSURES_PATH,
+    RETRY_COUNT,
     KapScraper,
     ParsedNotification,
     ScraperRunResult,
@@ -789,3 +794,102 @@ async def test_run_once_calls_fetch_then_parse_then_upsert(
         mock_fetch.assert_called_once()
         mock_parse.assert_called_once()
         mock_upsert.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# curl_cffi wiring -- production live path
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_fetch_latest_uses_curl_cffi_with_chrome_impersonation_in_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production path (fixture_dir=None) must use AsyncSession with impersonate='chrome'.
+
+    Wires a fake AsyncSession context manager whose .get() returns a minimal
+    real-API-shape list. Asserts the correct URL, impersonate flag, and headers
+    are forwarded, and that fetch_latest() returns the parsed JSON list.
+    """
+    # Arrange -- build a fake response
+    sample_data = [
+        {
+            "basic": {
+                "disclosureIndex": 1234567,
+                "stockCodes": "THYAO",
+                "relatedStocks": "",
+                "summary": "Test bildirim",
+                "publishDate": "09.05.2026 09:45:32",
+            }
+        }
+    ]
+
+    fake_response = MagicMock()
+    fake_response.raise_for_status = MagicMock()
+    fake_response.json = MagicMock(return_value=sample_data)
+
+    fake_session = AsyncMock()
+    fake_session.get = AsyncMock(return_value=fake_response)
+
+    # AsyncSession is used as an async context manager: `async with AsyncSession() as s`
+    fake_session_cm = AsyncMock()
+    fake_session_cm.__aenter__ = AsyncMock(return_value=fake_session)
+    fake_session_cm.__aexit__ = AsyncMock(return_value=False)
+
+    fake_async_session_cls = MagicMock(return_value=fake_session_cm)
+
+    monkeypatch.setattr("app.services.kap_scraper.AsyncSession", fake_async_session_cls)
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_repo = AsyncMock(spec=KapNotificationRepository)
+    # Production mode: fixture_dir=None
+    scraper = KapScraper(mock_client, mock_repo, fixture_dir=None)
+
+    # Act
+    result = await scraper.fetch_latest()
+
+    # Assert -- curl_cffi session was opened and get() called with correct args
+    fake_async_session_cls.assert_called_once()
+    fake_session.get.assert_called_once_with(
+        f"{KAP_BASE_URL}{KAP_DISCLOSURES_PATH}",
+        headers=_BROWSER_HEADERS,
+        impersonate="chrome",
+        timeout=10.0,
+    )
+    assert result == sample_data
+
+
+@pytest.mark.unit
+async def test_fetch_with_retry_retries_then_raises_upstream_error_when_curl_cffi_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When curl_cffi raises RequestsError every attempt, all RETRY_COUNT attempts
+    are made and UpstreamError is raised after the last one.
+
+    asyncio.sleep is patched to avoid real delay in the backoff loop.
+    """
+    from app.exceptions import UpstreamError
+
+    # Arrange -- session.get always raises RequestsError
+    fake_session = AsyncMock()
+    fake_session.get = AsyncMock(side_effect=RequestsError("simulated WAF timeout"))
+
+    fake_session_cm = AsyncMock()
+    fake_session_cm.__aenter__ = AsyncMock(return_value=fake_session)
+    fake_session_cm.__aexit__ = AsyncMock(return_value=False)
+
+    fake_async_session_cls = MagicMock(return_value=fake_session_cm)
+
+    monkeypatch.setattr("app.services.kap_scraper.AsyncSession", fake_async_session_cls)
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+
+    mock_client = AsyncMock(spec=httpx.AsyncClient)
+    mock_repo = AsyncMock(spec=KapNotificationRepository)
+    scraper = KapScraper(mock_client, mock_repo, fixture_dir=None)
+
+    # Act / Assert
+    with pytest.raises(UpstreamError, match="KAP fetch failed after"):
+        await scraper._fetch_with_retry(f"{KAP_BASE_URL}{KAP_DISCLOSURES_PATH}")
+
+    # All RETRY_COUNT attempts were made
+    assert fake_async_session_cls.call_count == RETRY_COUNT
