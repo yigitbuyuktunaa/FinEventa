@@ -1,52 +1,72 @@
 [
   {
-    "basic": {
-      "disclosureIndex": 1493754,
-      "companyName": "AKBANK T.A.S.",
-      "stockCodes": "AKBNK",
-      "relatedStocks": "",
+    "disclosureBasic": {
+      "disclosureIndex": 1614109,
+      "companyTitle": "AKBANK T.A.S.",
+      "stockCode": "AKBNK",
+      "relatedStocks": null,
+      "title": "Finansal Tablolar ve Bagimsiz Denetci Raporu",
       "summary": "Finansal Tablolar ve Bagimsiz Denetci Raporu",
-      "publishDate": "09.05.2026 09:45:32"
+      "publishDate": "05.06.2026 09:45:32",
+      "disclosureType": "FR",
+      "disclosureCategory": "FR",
+      "attachmentCount": 2
     }
   },
   {
-    "basic": {
-      "disclosureIndex": 1493755,
-      "companyName": "TURK HAVA YOLLARI A.O.",
-      "stockCodes": "THYAO",
-      "relatedStocks": "",
-      "summary": "Ozel Durum Aciklamasi",
-      "publishDate": "09.05.2026 10:12:00"
+    "disclosureBasic": {
+      "disclosureIndex": 1614110,
+      "companyTitle": "TURK HAVA YOLLARI A.O.",
+      "stockCode": "THYAO",
+      "relatedStocks": null,
+      "title": "Ozel Durum Aciklamasi",
+      "summary": "Ozel Durum Aciklamasi Hk.",
+      "publishDate": "05.06.2026 10:12:00",
+      "disclosureType": "ODA",
+      "disclosureCategory": "ODA",
+      "attachmentCount": 0
     }
   },
   {
-    "basic": {
-      "disclosureIndex": 1493756,
-      "companyName": "AKBANK T.A.S. / TURKIYE GARANTI BANKASI A.S.",
-      "stockCodes": "AKBNK, GARAN",
-      "relatedStocks": "",
-      "summary": "Ortak Proje Duyurusu",
-      "publishDate": "09.05.2026 11:30:00"
+    "disclosureBasic": {
+      "disclosureIndex": 1614111,
+      "companyTitle": "AKBANK T.A.S. / TURKIYE GARANTI BANKASI A.S.",
+      "stockCode": "AKBNK,GARAN",
+      "relatedStocks": null,
+      "title": "Ortak Proje Duyurusu",
+      "summary": "Ortak Proje Duyurusu Hk.",
+      "publishDate": "05.06.2026 11:30:00",
+      "disclosureType": "ODA",
+      "disclosureCategory": "ODA",
+      "attachmentCount": 1
     }
   },
   {
-    "basic": {
-      "disclosureIndex": 1493757,
-      "companyName": "TURKIYE PETROL RAFINERILERI A.S.",
-      "stockCodes": "",
+    "disclosureBasic": {
+      "disclosureIndex": 1614112,
+      "companyTitle": "TURKIYE PETROL RAFINERILERI A.S.",
+      "stockCode": null,
       "relatedStocks": "TUPRS",
-      "summary": "Kapasite Kullanim Orani Bildirimi",
-      "publishDate": "09.05.2026"
+      "title": "Kapasite Kullanim Orani Bildirimi",
+      "summary": "Kapasite Kullanim Orani Bildirimi Hk.",
+      "publishDate": "05.06.2026 12:00:00",
+      "disclosureType": "ODA",
+      "disclosureCategory": "ODA",
+      "attachmentCount": 0
     }
   },
   {
-    "basic": {
-      "disclosureIndex": 1493758,
-      "companyName": "BIMEKS BILGI ISLEM VE DIK TICARET A.S.",
-      "stockCodes": "BIMAS",
-      "relatedStocks": "",
-      "summary": "Kar Payi Dagitimi Hakkinda Bildirim",
-      "publishDate": "09.05.2026 14:22:18"
+    "disclosureBasic": {
+      "disclosureIndex": 1614113,
+      "companyTitle": "BIM BIRLESIK MAGAZALAR A.S.",
+      "stockCode": "BIMAS",
+      "relatedStocks": null,
+      "title": "Kar Payi Dagitimi Hakkinda Bildirim",
+      "summary": "Kar Payi Dagitimi Hk.",
+      "publishDate": "05.06.2026 14:22:18",
+      "disclosureType": "ODA",
+      "disclosureCategory": "ODA",
+      "attachmentCount": 0
     }
   }
 ]
