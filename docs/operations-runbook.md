@@ -120,11 +120,14 @@ Any failure: check Sentry, then Railway logs.
 | `enqueue_pending_enrichments` | Every 60s | Continuous | Claims up to 50 `pending` rows, dispatches `enrich_notification` tasks |
 | `rescue_orphan_processing` | Every 300s | Every 5 min | Resets `processing` rows older than 10 min to `pending`; `last_error='orphan_recovered'` |
 | `refresh_sec_companies` | Weekly | Sunday 04:00 UTC | Refreshes `sec_companies` from SEC `company_tickers.json` |
-| `poll_tcmb_evds` | Daily | 06:00 UTC (09:00 Istanbul) | Fetches TCMB EVDS series for `TCMB_EVDS_LOOKBACK_DAYS` days back |
+| `poll_sec_filings` | Every 60s | Continuous | Polls the SEC current 8-K atom feed (single request) and upserts new filings |
+| `poll_tcmb_evds` | Hourly | Top of every hour | Fetches TCMB EVDS series for `TCMB_EVDS_LOOKBACK_DAYS` days back |
 
-The 06:00 UTC value for TCMB is chosen because Istanbul is UTC+3 with no DST
-since 2016. The UTC schedule is the source of truth; the Istanbul note is a
-human-readable comment.
+`poll_sec_filings` runs every minute: the 8-K atom feed is a single request, so
+1 req/min stays far inside SEC's 10 req/s fair-access policy and keeps the feed
+fresh during US market hours. `poll_tcmb_evds` runs hourly: TCMB data is mostly
+daily or slower, so the UPSERT overwrites unchanged values harmlessly and catches
+same-day USD/TRY revisions instead of waiting for the next morning.
 
 Beat runs in the same process as the Celery worker via `-B`. To scale workers
 horizontally, move Beat to a separate process:

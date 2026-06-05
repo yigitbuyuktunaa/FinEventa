@@ -46,15 +46,19 @@ celery_app.conf.update(
             "task": "app.workers.sec_edgar_worker.refresh_sec_companies",
             "schedule": crontab(day_of_week="sunday", hour=4, minute=0),
         },
-        "poll-tcmb-evds-daily": {
+        "poll-tcmb-evds-hourly": {
             "task": "app.workers.tcmb_evds_worker.poll_tcmb_evds",
-            # 09:00 Europe/Istanbul (UTC+3, no DST since 2016)
-            "schedule": crontab(hour=6, minute=0),
-        },
-        "poll-sec-filings-hourly": {
-            "task": "app.workers.sec_edgar_worker.poll_sec_filings",
-            # Hourly; SEC current 8-K atom feed refreshes continuously during US market hours
+            # Hourly. TCMB data is mostly daily (USD/TRY) or slower; the UPSERT
+            # overwrites unchanged values harmlessly and catches USD/TRY revisions
+            # the same day instead of waiting for the next morning.
             "schedule": crontab(minute=0),
+        },
+        "poll-sec-filings-every-minute": {
+            "task": "app.workers.sec_edgar_worker.poll_sec_filings",
+            # Every minute. The SEC current 8-K atom feed is a single request, so
+            # 1 req/min stays far inside SEC's 10 req/s fair-access policy. Minute
+            # granularity keeps the event-driven feed fresh during US market hours.
+            "schedule": crontab(),
         },
     },
     # Acknowledge the task only after it finishes (not on receipt).
