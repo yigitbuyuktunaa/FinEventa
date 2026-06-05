@@ -123,3 +123,45 @@ jobs:
           name: coverage-xml
           path: api/coverage.xml
           retention-days: 7
+
+  # -------------------------------------------------------------------------
+  # MCP server lint, type-check, and tests
+  # -------------------------------------------------------------------------
+  mcp:
+    name: MCP server
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: mcp-server
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-mcp-${{ hashFiles('mcp-server/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-mcp-
+
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: ruff format check
+        run: ruff format --check .
+
+      - name: ruff lint
+        run: ruff check .
+
+      - name: mypy type-check
+        run: mypy fineventa_mcp
+
+      - name: pytest
+        run: pytest -q
