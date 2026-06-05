@@ -1,4 +1,4 @@
-"""Unit tests for the 3 MCP tool functions in fineventa_mcp.server.
+"""Unit tests for the MCP tool functions in fineventa_mcp.server.
 
 Tools are tested by injecting a FineventaClient backed by httpx.MockTransport,
 then monkeypatching server._build_client to return the fake client. This
@@ -15,7 +15,15 @@ import httpx
 import pytest
 
 from fineventa_mcp.client import FineventaClient, FineventaError
-from fineventa_mcp.server import get_filing, get_latest_filings, list_filings
+from fineventa_mcp.server import (
+    get_filing,
+    get_filing_classify,
+    get_filing_sentiment,
+    get_filing_summary,
+    get_latest_filings,
+    list_filings,
+    sources_reference,
+)
 
 _FAKE_KEY = "bdt_test_tool_key"
 _BASE_URL = "http://localhost:8000"
@@ -32,11 +40,18 @@ def set_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FINEVENTA_API_URL", _BASE_URL)
 
 
-def _json_response(payload: object, status_code: int = 200) -> httpx.Response:
+def _json_response(
+    payload: object,
+    status_code: int = 200,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    response_headers = {"content-type": "application/json"}
+    if headers:
+        response_headers.update(headers)
     return httpx.Response(
         status_code=status_code,
         content=json.dumps(payload).encode(),
-        headers={"content-type": "application/json"},
+        headers=response_headers,
     )
 
 
@@ -192,3 +207,177 @@ async def test_get_filing_raises_friendly_when_404() -> None:
             await get_filing(filing_id=9999)
 
     assert "Not found" in exc_info.value.message
+
+
+# ---------------------------------------------------------------------------
+# get_filing_summary tests
+# ---------------------------------------------------------------------------
+
+_SUMMARY_DONE_ENVELOPE = {
+    "data": {
+        "notification_id": 7,
+        "summary_tr": "Sirket X materyal aciklama yapti.",
+        "summary_en": "Company X made a material disclosure.",
+        "processed_at": "2025-06-01T12:00:00Z",
+    },
+    "disclaimer": "Not investment advice.",
+}
+
+_PENDING_202_ENVELOPE = {
+    "data": {
+        "notification_id": 7,
+        "status": "processing",
+        "message": "Enrichment queued.",
+        "retry_after_seconds": 30,
+    }
+}
+
+_FAILED_502_ENVELOPE = {"error": {"code": "upstream_error", "message": "AI pipeline down."}}
+
+
+async def test_get_filing_summary_done() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/v1/filings/7/summary" in str(request.url)
+        return _json_response(_SUMMARY_DONE_ENVELOPE)
+
+    async with _patch_client(httpx.MockTransport(handler)):
+        result = await get_filing_summary(filing_id=7)
+
+    assert result["status"] == "done"
+    data = result["result"]
+    assert isinstance(data, dict)
+    assert data["summary_en"] == "Company X made a material disclosure."
+    assert data["summary_tr"] == "Sirket X materyal aciklama yapti."
+
+
+async def test_get_filing_summary_pending() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(_PENDING_202_ENVELOPE, status_code=202)
+
+    async with _patch_client(httpx.MockTransport(handler)):
+        result = await get_filing_summary(filing_id=7)
+
+    assert result["status"] == "pending"
+    assert result["retry_after_seconds"] == 30
+    assert result["message"] == "Enrichment queued."
+
+
+async def test_get_filing_summary_failed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(_FAILED_502_ENVELOPE, status_code=502)
+
+    async with _patch_client(httpx.MockTransport(handler)):
+        result = await get_filing_summary(filing_id=7)
+
+    assert result["status"] == "failed"
+    assert "failed" in str(result["message"]).lower()
+
+
+# ---------------------------------------------------------------------------
+# get_filing_sentiment tests
+# ---------------------------------------------------------------------------
+
+_SENTIMENT_DONE_ENVELOPE = {
+    "data": {
+        "notification_id": 12,
+        "sentiment_score": -0.42,
+        "processed_at": "2025-06-01T13:00:00Z",
+    },
+    "disclaimer": "Not investment advice.",
+}
+
+
+async def test_get_filing_sentiment_done() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/v1/filings/12/sentiment" in str(request.url)
+        return _json_response(_SENTIMENT_DONE_ENVELOPE)
+
+    async with _patch_client(httpx.MockTransport(handler)):
+        result = await get_filing_sentiment(filing_id=12)
+
+    assert result["status"] == "done"
+    data = result["result"]
+    assert isinstance(data, dict)
+    assert data["sentiment_score"] == -0.42
+
+
+# ---------------------------------------------------------------------------
+# get_filing_classify tests
+# ---------------------------------------------------------------------------
+
+_CLASSIFY_DONE_ENVELOPE = {
+    "data": {
+        "notification_id": 33,
+        "category": "material_event",
+        "importance": 0.85,
+        "processed_at": "2025-06-01T14:00:00Z",
+    },
+    "disclaimer": "Not investment advice.",
+}
+
+
+async def test_get_filing_classify_done() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/v1/filings/33/classify" in str(request.url)
+        return _json_response(_CLASSIFY_DONE_ENVELOPE)
+
+    async with _patch_client(httpx.MockTransport(handler)):
+        result = await get_filing_classify(filing_id=33)
+
+    assert result["status"] == "done"
+    data = result["result"]
+    assert isinstance(data, dict)
+    assert data["category"] == "material_event"
+    assert data["importance"] == 0.85
+
+
+# ---------------------------------------------------------------------------
+# sources_reference resource tests
+# ---------------------------------------------------------------------------
+
+_EXPECTED_SOURCES = ["kap", "sec_edgar", "tcmb_evds", "tuik"]
+_EXPECTED_CATEGORIES = [
+    "announcement",
+    "dividend",
+    "corporate_action",
+    "financial_report",
+    "material_event",
+    "regulatory",
+    "merger_acquisition",
+    "macro_data",
+    "other",
+]
+_EXPECTED_EVENT_SUBTYPES = [
+    "agm_egm",
+    "share_buyback",
+    "capital_increase",
+    "management_change",
+    "related_party_transaction",
+    "executive_departure",
+    "bankruptcy",
+    "litigation",
+    "regulation_fd",
+    "spk_penalty",
+    "merger_announcement",
+    "tender_offer",
+    "inflation_release",
+    "policy_rate_decision",
+    "fx_reserves",
+    "usd_try_rate",
+    "employment_report",
+    "production_index",
+]
+
+
+def test_sources_reference_lists_all_taxonomy() -> None:
+    """Resource content must document all 4 sources, 9 categories, 18 event_subtypes."""
+    content = sources_reference()
+
+    for source in _EXPECTED_SOURCES:
+        assert source in content, f"Missing source in fineventa://sources: {source}"
+
+    for category in _EXPECTED_CATEGORIES:
+        assert category in content, f"Missing category in fineventa://sources: {category}"
+
+    for subtype in _EXPECTED_EVENT_SUBTYPES:
+        assert subtype in content, f"Missing event_subtype in fineventa://sources: {subtype}"
