@@ -8,12 +8,20 @@ diagnostic on timeout/WAF block.
 
 import asyncio
 import sys
+from pathlib import Path
 
-import httpx
-from curl_cffi.requests.errors import RequestsError
+# Make the `app` package importable when run as `python scripts/verify_kap.py`
+# from the api/ directory without an editable install. Python puts the script's
+# own dir (scripts/) on sys.path, not the project root, so add api/ explicitly.
+_API_ROOT = Path(__file__).resolve().parent.parent
+if str(_API_ROOT) not in sys.path:
+    sys.path.insert(0, str(_API_ROOT))
 
-from app.exceptions import UpstreamError
-from app.services.kap_scraper import KapScraper
+import httpx  # noqa: E402
+from curl_cffi.requests.errors import RequestsError  # noqa: E402
+
+from app.exceptions import UpstreamError  # noqa: E402
+from app.services.kap_scraper import KapScraper  # noqa: E402
 
 _FETCH_LIMIT = 5
 
