@@ -117,7 +117,7 @@ async def test_kap_adapter_maps_kap_id_to_external_id(
     # Act
     filings = await adapter.fetch_latest(limit=50)
 
-    # Assert -- for KAP source, external_id must equal what was the kap_id
+    # Assert -- for KAP source, external_id must equal the stringified disclosureIndex
     first = filings[0]
     assert first.external_id  # non-empty
     # external_id is a numeric-looking string matching KAP's ID format
@@ -127,10 +127,10 @@ async def test_kap_adapter_maps_kap_id_to_external_id(
 
 
 @pytest.mark.unit
-async def test_kap_adapter_preserves_ticker_subject_content(
+async def test_kap_adapter_first_filing_has_correct_external_id_and_ticker(
     kap_fixture_dir: Path,
 ) -> None:
-    # Arrange -- fixture has AKBNK as first entry with kap_id=736584
+    # Arrange -- fixture[0] has disclosureIndex=1493754, stockCodes="AKBNK"
     adapter = _make_adapter(kap_fixture_dir)
 
     # Act
@@ -138,8 +138,26 @@ async def test_kap_adapter_preserves_ticker_subject_content(
 
     # Assert -- spot-check the first fixture entry
     first = filings[0]
-    assert first.ticker is not None or first.ticker is None  # field is mapped (not dropped)
-    assert first.subject is not None or first.subject is None
+    assert first.external_id == "1493754"
+    assert first.ticker == "AKBNK"
+    assert first.source == "kap"
+
+
+@pytest.mark.unit
+async def test_kap_adapter_preserves_ticker_subject_content(
+    kap_fixture_dir: Path,
+) -> None:
+    # Arrange
+    adapter = _make_adapter(kap_fixture_dir)
+
+    # Act
+    filings = await adapter.fetch_latest(limit=50)
+
+    # Assert -- fields are mapped from the fixture's first entry (not dropped)
+    first = filings[0]
+    assert first.ticker == "AKBNK"
+    assert first.subject == "Finansal Tablolar ve Bagimsiz Denetci Raporu"
+    assert first.content == "Finansal Tablolar ve Bagimsiz Denetci Raporu"
 
 
 @pytest.mark.unit
@@ -152,7 +170,7 @@ async def test_kap_adapter_preserves_pdf_urls(
     # Act
     filings = await adapter.fetch_latest(limit=50)
 
-    # Assert -- pdf_urls field is a list (may be empty for notifications without PDFs)
+    # Assert -- pdf_urls field is a list (empty; list API has no attachments)
     for filing in filings:
         assert isinstance(filing.pdf_urls, list)
         for url in filing.pdf_urls:

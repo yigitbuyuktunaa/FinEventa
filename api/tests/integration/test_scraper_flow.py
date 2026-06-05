@@ -26,7 +26,7 @@ from app.db.repositories.companies import CompanyRepository
 from app.db.repositories.kap import KapNotificationRepository
 from app.services.kap_scraper import KapScraper
 
-# Tickers that appear in the JSON and HTML fixtures.
+# Tickers that appear in the JSON fixture.
 # Must be seeded into the companies table before any scraper test.
 _FIXTURE_TICKERS = ["AKBNK", "THYAO", "EREGL", "GARAN", "BIMAS"]
 
@@ -151,9 +151,9 @@ async def test_scraper_run_once_stores_notification_fields_correctly(
     await scraper.run_once(limit=50)
     await db_session.commit()
 
-    # Assert -- spot-check the first fixture notification (AKBNK kap_id 736584)
+    # Assert -- spot-check the first fixture notification (AKBNK, disclosureIndex 1493754)
     repo = KapNotificationRepository(db_session)
-    notif = await repo.get_by_kap_id("736584")
+    notif = await repo.get_by_kap_id("1493754")
 
     assert notif is not None
     assert notif.ticker == "AKBNK"
@@ -174,26 +174,3 @@ async def test_scraper_run_once_duration_ms_is_positive(
 
     # Assert
     assert result.duration_ms >= 0, "duration_ms must be non-negative"
-
-
-@pytest.mark.integration
-async def test_scraper_html_fixture_mode_inserts_notifications(
-    db_session: AsyncSession,
-    tmp_path: Path,
-    kap_fixture_dir: Path,
-) -> None:
-    # Arrange -- copy only the HTML fixture (no JSON) to force the HTML parse path
-    html_content = (kap_fixture_dir / "kap_sample_list.html").read_text(encoding="utf-8")
-    (tmp_path / "kap_sample_list.html").write_text(html_content, encoding="utf-8")
-
-    await _seed_companies(db_session)
-    scraper = _make_scraper(tmp_path, db_session)
-
-    # Act
-    result = await scraper.run_once(limit=50)
-    await db_session.commit()
-
-    # Assert -- HTML fixture also has 5 rows
-    assert result.fetched == 5
-    assert result.inserted == 5
-    assert result.failed == 0
