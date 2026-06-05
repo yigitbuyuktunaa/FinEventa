@@ -31,6 +31,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.db.models import Base
@@ -87,8 +88,14 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         pytest.skip(f"Test DB unavailable ({exc}); mark test as @pytest.mark.integration")
         return  # unreachable; satisfies type-checker
 
+    # Reset the whole public schema rather than Base.metadata.drop_all so the
+    # fixture is immune to orphan tables left behind by migration-based tests
+    # (for example a `subscriptions` table that the ORM no longer models after
+    # Sprint 4A-2). drop_all only knows ORM-mapped tables; a stray FK-bearing
+    # table would otherwise block dropping `users`.
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text("DROP SCHEMA public CASCADE"))
+        await conn.execute(text("CREATE SCHEMA public"))
         await conn.run_sync(Base.metadata.create_all)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
