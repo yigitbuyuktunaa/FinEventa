@@ -57,18 +57,11 @@ Registered models:
 
 To add a model: edit [`api/app/utils/costs.py`](../api/app/utils/costs.py).
 
-### Billing
-
-| Var | Default | Description |
-|---|---|---|
-| `STRIPE_SECRET_KEY` | `None` | Stripe secret key (`sk_live_` or `sk_test_`). Not yet used; signup flow ships in Sprint 4. |
-| `STRIPE_WEBHOOK_SECRET` | `None` | Webhook endpoint signing secret (`whsec_`). Required when webhook handler is added. |
-
 ### Email
 
 | Var | Default | Description |
 |---|---|---|
-| `RESEND_API_KEY` | `None` | Resend transactional email key. Not yet used; signup flow ships in Sprint 4. |
+| `RESEND_API_KEY` | `None` | Resend transactional email key. Optional; not required for self-hosting. |
 
 ### App
 
@@ -180,7 +173,6 @@ are violated. The app process fails to start if any validator fires.
 | `DEBUG` | Allowed | Must be `false` |
 | CORS | localhost origins | Production domain list |
 | Sentry | Optional | Required |
-| Stripe keys | `sk_test_` | `sk_live_` |
 
 ---
 
@@ -219,9 +211,7 @@ TCMB_EVDS_LOOKBACK_DAYS=7
 # TuIK (placeholder -- enable only if Sprint 4 is deployed)
 TUIK_ENABLED=false
 
-# Billing (Sprint 4 -- leave unset for now)
-# STRIPE_SECRET_KEY=sk_live_...
-# STRIPE_WEBHOOK_SECRET=whsec_...
+# Optional email (not required for self-hosting)
 # RESEND_API_KEY=re_...
 ```
 
