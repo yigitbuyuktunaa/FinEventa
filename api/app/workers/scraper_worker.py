@@ -38,6 +38,7 @@ from app.config import get_settings
 from app.db.repositories.kap import KapNotificationRepository
 from app.db.session import AsyncSessionFactory
 from app.services.sources.registry import get_registry
+from app.services.stream_publisher import publish_new_filings_via_new_client
 from app.utils.logging import configure_logging, get_logger
 
 # Default polling interval in seconds
@@ -109,6 +110,11 @@ async def run_polling_loop(
                                 updated=result.updated,
                                 failed=result.failed,
                                 duration_ms=result.duration_ms,
+                            )
+                            # Publish after commit so consumers see committed rows.
+                            # Redis errors never disrupt the polling loop (helper swallows them).
+                            await publish_new_filings_via_new_client(
+                                result.inserted_filings, get_settings()
                             )
                         except Exception as exc:
                             await session.rollback()

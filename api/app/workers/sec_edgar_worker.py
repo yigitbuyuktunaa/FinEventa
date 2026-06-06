@@ -24,6 +24,7 @@ import httpx
 
 from app.config import get_settings
 from app.db.session import AsyncSessionFactory
+from app.services.stream_publisher import publish_new_filings_via_new_client
 from app.utils.logging import get_logger
 from app.workers.celery_app import celery_app
 
@@ -131,6 +132,10 @@ async def _poll_sec_filings_async() -> dict[str, int]:
         filings = await adapter.fetch_latest()
         result = await adapter.persist_batch(filings, notification_repo)
         await session.commit()
+
+    # Publish after commit so downstream consumers only see committed rows.
+    # Redis errors never fail the Celery task (helper swallows them).
+    await publish_new_filings_via_new_client(result.inserted_filings, settings)
 
     duration_ms = int((time.monotonic() - start) * 1000)
 
