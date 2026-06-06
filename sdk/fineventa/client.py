@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from types import TracebackType
-from typing import TYPE_CHECKING
 
 import httpx
 
@@ -18,10 +17,11 @@ from fineventa.config import DEFAULT_API_URL
 from fineventa.exceptions import AuthError, FineventaError, error_for_status
 from fineventa.models import Filing, FilingDetail, FilingsPage, Health, Pagination
 
-if TYPE_CHECKING:
-    # Module-level alias resolves 'list' to the builtin, not to FilingsAPI.list.
-    # Used only for type annotations; no runtime cost.
-    _DetailList = list[FilingDetail]
+# Module-level alias so the `latest` return annotation resolves `list` to the
+# builtin (not FilingsAPI.list) for mypy, and stays resolvable at runtime for
+# typing.get_type_hints / inspect introspection. Defined at module scope on
+# purpose, not under TYPE_CHECKING.
+_DetailList = list[FilingDetail]
 
 
 class FilingsAPI:

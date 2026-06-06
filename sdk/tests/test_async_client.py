@@ -471,3 +471,20 @@ async def test_async_no_api_key_no_auth_header_sent() -> None:
         await client.health()
 
     assert "authorization" not in captured_headers
+
+
+async def test_async_malformed_json_on_2xx_raises_fineventa_error() -> None:
+    """A 200 with a non-JSON body raises FineventaError, not a raw JSONDecodeError."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            content=b"not json at all",
+            headers={"content-type": "application/json"},
+        )
+
+    async with _make_client(httpx.MockTransport(handler)) as client:
+        with pytest.raises(FineventaError) as exc_info:
+            await client.filings.list()
+
+    assert "malformed JSON" in exc_info.value.message

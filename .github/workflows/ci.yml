@@ -170,7 +170,7 @@ jobs:
   # SDK lint, type-check, and tests
   # -------------------------------------------------------------------------
   sdk:
-    name: SDK (sync)
+    name: SDK
     runs-on: ubuntu-latest
 
     defaults:
