@@ -17,6 +17,7 @@ from app.utils.logging import get_logger
 
 if TYPE_CHECKING:
     from app.db.repositories.kap import KapNotificationRepository
+    from app.schemas.kap import FilingResponseSchema
 
 logger = get_logger(__name__)
 
@@ -51,6 +52,10 @@ class SourcePersistResult:
 
     Replaces the legacy KAP-specific ScraperRunResult at the adapter boundary.
     KapScraper still uses ScraperRunResult internally; KapAdapter maps to this.
+
+    inserted_filings holds the serialized FilingResponseSchema for each newly
+    inserted row (not updates). Serialized while the session is still open so
+    ORM attribute access is safe. Used by workers to publish to Redis pub/sub.
     """
 
     source: str
@@ -59,6 +64,7 @@ class SourcePersistResult:
     updated: int
     failed: int
     duration_ms: int
+    inserted_filings: list[FilingResponseSchema] = field(default_factory=list)
 
 
 class SourceAdapter(ABC):
@@ -87,11 +93,27 @@ class SourceAdapter(ABC):
         kap_id fallback for backward compat).
 
         Caller must commit the session.
+
+        Publish semantics note: insert-vs-update is decided by a pre-check SELECT
+        (get_by_source_external_id) followed by an upsert, which is not atomic. If
+        two workers ever poll the same source concurrently, a row could be counted
+        as "inserted" by both and published twice. Single-worker-per-source is the
+        current deployment, so this is benign; downstream stream consumers must be
+        idempotent regardless (treat publish as at-least-once on external_id).
         """
+        # This local import is load-bearing, not optional: `from __future__ import
+        # annotations` at the top of this module turns the TYPE_CHECKING-guarded
+        # FilingResponseSchema import into a string annotation only, so the name is
+        # NOT available at runtime. We call model_validate() below, so we must
+        # import the real class here. (schemas/kap.py does not import this module,
+        # so there is no actual cycle; the import simply needs to be runtime-visible.)
+        from app.schemas.kap import FilingResponseSchema
+
         start = time.monotonic()
         inserted = 0
         updated = 0
         failed = 0
+        inserted_filings: list[FilingResponseSchema] = []
 
         for filing in filings:
             try:
@@ -100,7 +122,7 @@ class SourceAdapter(ABC):
                     source=filing.source,
                     external_id=filing.external_id,
                 )
-                await repo.upsert(
+                row = await repo.upsert(
                     kap_id=filing.external_id if filing.source == "kap" else None,
                     ticker=filing.ticker,
                     subject=filing.subject,
@@ -114,6 +136,9 @@ class SourceAdapter(ABC):
                 )
                 if existing is None:
                     inserted += 1
+                    # Serialize while the session is still open; avoids
+                    # post-commit lazy-load / expire errors on ORM attributes.
+                    inserted_filings.append(FilingResponseSchema.model_validate(row))
                 else:
                     updated += 1
             except Exception as exc:
@@ -134,4 +159,5 @@ class SourceAdapter(ABC):
             updated=updated,
             failed=failed,
             duration_ms=duration_ms,
+            inserted_filings=inserted_filings,
         )
