@@ -387,6 +387,8 @@ def test_api_key_never_in_error_messages() -> None:
         assert _FAKE_KEY not in str(exc_info.value), (
             f"API key leaked in exception for status {status_code}: {exc_info.value}"
         )
+        # Injected client is not owned by the SDK; close it explicitly.
+        http.close()
 
     # Also assert the key is not in __repr__
     http = httpx.Client(transport=httpx.MockTransport(_noop_handler), base_url=_BASE_URL)
@@ -437,6 +439,25 @@ def test_timeout_raises_fineventa_error() -> None:
         client.health()
 
     assert "Could not reach" in exc_info.value.message
+
+
+def test_malformed_json_on_2xx_raises_fineventa_error() -> None:
+    """A 200 with a non-JSON body raises FineventaError, not a raw JSONDecodeError."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code=200,
+            content=b"not json at all",
+            headers={"content-type": "application/json"},
+        )
+
+    with (
+        _make_client(httpx.MockTransport(handler)) as client,
+        pytest.raises(FineventaError) as exc_info,
+    ):
+        client.filings.list()
+
+    assert "malformed JSON" in exc_info.value.message
 
 
 # ---------------------------------------------------------------------------
