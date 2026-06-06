@@ -88,14 +88,29 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         pytest.skip(f"Test DB unavailable ({exc}); mark test as @pytest.mark.integration")
         return  # unreachable; satisfies type-checker
 
-    # Reset the whole public schema rather than Base.metadata.drop_all so the
-    # fixture is immune to orphan tables left behind by migration-based tests
-    # (for example a `subscriptions` table that the ORM no longer models after
-    # Sprint 4A-2). drop_all only knows ORM-mapped tables; a stray FK-bearing
-    # table would otherwise block dropping `users`.
+    # Drop every table in the public schema (CASCADE clears FKs), including
+    # orphans left by migration-based tests (e.g. a `subscriptions` table the
+    # ORM no longer models after Sprint 4A-2) that drop_all would miss. Dropping
+    # tables one by one - rather than DROP SCHEMA - means we never need to own
+    # the public schema, so a contributor whose local Postgres public schema is
+    # owned by a different role can still run the suite. It also avoids the
+    # DROP OWNED pitfall where, when the role owns the schema/database, Postgres
+    # refuses with "objects required by the database system". Models use
+    # String + CheckConstraint (no native ENUM types), so there are no stray
+    # type objects to clean up separately.
+    _drop_all_public_tables = """
+    DO $$
+    DECLARE
+        r RECORD;
+    BEGIN
+        FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+        LOOP
+            EXECUTE 'DROP TABLE IF EXISTS public.' || quote_ident(r.tablename) || ' CASCADE';
+        END LOOP;
+    END $$;
+    """
     async with engine.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
+        await conn.execute(text(_drop_all_public_tables))
         await conn.run_sync(Base.metadata.create_all)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)

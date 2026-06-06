@@ -7,7 +7,8 @@ Contains two tasks:
       Does NOT call submissions JSON per company (SEC fair access policy,
       and that would be ~10K additional HTTP requests per run).
 
-  poll_sec_filings -- hourly poll of the SEC current 8-K atom feed.
+  poll_sec_filings -- every-minute poll of the SEC current 8-K atom feed
+      (registered in celery_app.py as crontab(), within SEC fair-access limits).
       Fetches up to 40 most recent 8-K filings, persists them via
       persist_batch() into kap_notifications with source='sec_edgar'.
 

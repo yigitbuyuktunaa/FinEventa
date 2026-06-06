@@ -175,6 +175,24 @@ Full setup guide, config JSON blocks, and tool reference: [`mcp-server/README.md
 
 ---
 
+## Python SDK
+
+The [`sdk/`](sdk/) package ships `fineventa-sdk`, a typed client wrapping the
+REST API with both sync and async surfaces.
+
+```python
+from fineventa import FineventaClient
+
+with FineventaClient(api_url="http://localhost:8000", api_key="bdt_live_<key>") as client:
+    page = client.filings.list(ticker="AKBNK", limit=20)
+    detail = client.filings.get(page.items[0].id)
+```
+
+An `AsyncFineventaClient` mirrors the same surface for asyncio code. Install,
+async usage, and the full API reference: [`sdk/README.md`](sdk/README.md).
+
+---
+
 ## Real-time Streaming (WebSocket)
 
 Connect once and receive new filings the moment they are ingested, instead of
@@ -259,6 +277,20 @@ mypy api/app/
 # Smoke test (verifies health, auth, rate-limit headers, multi-source query)
 bash api/scripts/smoke.sh
 ```
+
+This is a monorepo of three independent Python packages, each with its own
+`pyproject.toml` and dependency set: `api/`, `mcp-server/`, and `sdk/`. They are
+installed and tested separately (CI runs a job per package). Run a package's
+tooling from its own directory after an editable install, for example:
+
+```bash
+cd mcp-server && pip install -e ".[dev]" && mypy fineventa_mcp && pytest
+cd sdk && pip install -e ".[dev]" && mypy fineventa && pytest
+```
+
+Running `mypy`/`pytest` for `mcp-server` or `sdk` from a venv that does not have
+that package installed will report spurious import or untyped-decorator errors;
+install the package first.
 
 See [`docs/local-development.md`](docs/local-development.md) for the full local
 setup guide including migrations, seed data, worker behaviour, and troubleshooting.
