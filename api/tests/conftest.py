@@ -88,14 +88,15 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         pytest.skip(f"Test DB unavailable ({exc}); mark test as @pytest.mark.integration")
         return  # unreachable; satisfies type-checker
 
-    # Reset the whole public schema rather than Base.metadata.drop_all so the
-    # fixture is immune to orphan tables left behind by migration-based tests
-    # (for example a `subscriptions` table that the ORM no longer models after
-    # Sprint 4A-2). drop_all only knows ORM-mapped tables; a stray FK-bearing
-    # table would otherwise block dropping `users`.
+    # Drop everything this role created (tables, types, sequences), including
+    # orphans left by migration-based tests (e.g. a `subscriptions` table the
+    # ORM no longer models after Sprint 4A-2). DROP OWNED BY CURRENT_USER is
+    # immune to those orphans the way drop_all is not, and unlike DROP SCHEMA it
+    # does NOT require the role to own the public schema -- so a contributor
+    # whose local Postgres `public` schema is owned by a different role (the
+    # common default) can still run the suite without a permission error.
     async with engine.begin() as conn:
-        await conn.execute(text("DROP SCHEMA public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
+        await conn.execute(text("DROP OWNED BY CURRENT_USER CASCADE"))
         await conn.run_sync(Base.metadata.create_all)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)

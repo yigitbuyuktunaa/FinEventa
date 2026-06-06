@@ -7,14 +7,24 @@
 
 ## Mevcut Sprint
 
-**Sprint 3 -- Multi-Source Foundation + SEC + TCMB**
-**Süre:** 3 hafta (2026-05-19 → 2026-06-08)
-**Status:** TAMAMLANDI (2026-05-27). Tüm PR'lar merge edildi.
-**Versiyon:** v0.4.0 (released)
-**Repo:** Private kalır (Yiğit kararı 2026-05-19).
-**Marka adı:** FinEventa (BorsaData → FinEventa pivot bu sprintte).
+**Sprint 4 -- Open-Source Pivot + Agent/Developer Integration**
+**Status:** TAMAMLANDI (2026-06-06). Tüm PR'lar merge edildi.
+**Repo:** Açık kaynak, self-hosted, bring-your-own-keys (pivot kararı 2026-06-05).
 
-Detay: [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md).
+Sprint 4, planlanan SaaS yol haritasından (Stripe billing, webhook abonelik,
+dashboard, Telegram bot) **tamamen ayrıldı**. Yeni hedef: gelir değil, CV/portföy
+değeri + açık kaynak katkı + "AI agent'lar ve quant trader'lar entegre edebilsin".
+Her kullanıcı repoyu klonlar, kendi API anahtarlarını (Anthropic/SEC/TCMB) `.env`'e
+koyar, kendi makinesinde çalıştırır.
+
+Sprint 4'te tamamlananlar:
+- **4A** -- Open-source pivot: Subscription/Stripe modeli kaldırıldı, API key bootstrap CLI (`python -m app.cli create-key`), SEC/TCMB poll cadence sıkılaştırıldı.
+- **4B** -- MCP server (`fineventa-mcp`): standalone paket, 6 tool + sources resource, Claude Desktop / Cursor entegrasyonu.
+- **4C/4D** -- Python SDK (`fineventa-sdk`): sync + async typed client, tam README.
+- **4E** -- WebSocket streaming (`WS /v1/stream/filings`): Redis pub/sub fan-out, real-time filing event'leri.
+
+NOT: Aşağıdaki Sprint 3 plan detayı (PR-1..PR-9) **tarihsel kayıt** olarak korunur.
+Güncel mimari için README.md ve docs/ referans alınmalıdır.
 
 ---
 
@@ -315,18 +325,14 @@ SEC adapter'dan ÖNCE açılır ki API yüzeyi hazır olsun.
 
 ---
 
-## Sprint 4 Önizleme
+## Sprint 4 Önizleme (TARİHSEL -- bu plan terk edildi)
 
-Sprint 3 sonrası Sprint 4 scope:
-- **A. Webhook Subscription CRUD** (Sprint 3'ten taşındı)
-- **B. Webhook delivery worker** (Celery task, signed POST, retry + dead letter)
-- **C. Stripe billing + signup** (Sprint 1'den taşındı, PR #9)
-- **D. Telegram bot MVP** (free tier, SEC + TCMB feed, Buy Me A Coffee)
-- **E. Dashboard MVP** (Next.js, subscription management, usage)
-- **F. Eski AI method cleanup** (Sprint 2 DEPRECATED `summarize/sentiment/classify`)
-- **G. Mintlify public docs hazırlığı**
-
-Sprint 5+: TÜİK full automation, SEC 10-K + 10-Q, cursor pagination, bilanço PDF, multi-tenant scale-out.
+Sprint 3 kapanışında planlanan Sprint 4 scope SaaS odaklıydı (webhook, Stripe,
+Telegram bot, dashboard, Mintlify). 2026-06-05'teki open-source pivot ile bu
+plan **iptal edildi**. Gerçekleşen Sprint 4 için yukarıdaki "Mevcut Sprint"
+bölümüne bakın. Terk edilen kalemler (kayıt için): webhook subscription CRUD +
+delivery worker, Stripe billing + signup, Telegram bot, dashboard MVP, Mintlify
+public docs. Bunlar gelir modeline bağlıydı ve self-hosted BYOK ile gereksiz.
 
 ---
 
@@ -356,18 +362,24 @@ PR #18 (`8d48f4a`). 9-item: orphan recovery, admin status endpoint, reprocess sc
 
 PR #1 (`c373c1f`) + PR #2 (`4ae6eec`). Repo iskeleti, KAP scraper (live mode artık çalışmıyor — fixture mode OK), AI enrichment POC, 3 model + migration 001, 69 ticker seed, Docker stack.
 
+### Sprint 4 -- Open-Source Pivot + Agent/Developer Integration (TAMAM, 2026-06-06)
+
+SaaS modelinden tamamen çekilme. KAP gerçek endpoint fix (POST disclosure/list/main),
+API key bootstrap CLI, SEC/TCMB poll cadence sıkılaştırma, MCP server (`fineventa-mcp`,
+6 tool), Python SDK (`fineventa-sdk`, sync + async), WebSocket streaming
+(`WS /v1/stream/filings`, Redis pub/sub fan-out). Monorepo 3 izole paket (api/mcp-server/sdk),
+her biri ayrı CI job. PR #38..#44.
+
 ---
 
-## Sprint 4 Backlog (Planlaniyor)
+## Sprint 5 Backlog (Planlaniyor)
 
-Sprint 4 scope (tahmini baslangic: 2026-06-01):
+Open-source self-hosted hedefe uygun, gelir-bağımsız kalemler:
 
-- **TuIK real HTTP implementation** -- `TuikAdapter.fetch_latest()`, TuIK open-data API
-- **Developer dashboard** -- Next.js, usage graphs, webhook subscription management
-- **Webhook CRUD + delivery worker** -- subscription model, signed POST delivery, retry queue
-- **Stripe billing + signup** -- checkout flow, API key generation on payment, email
-- **Old AI method cleanup** -- remove DEPRECATED `summarize()`, `sentiment()`, `classify()` from `ai_enricher.py`
-- **Mintlify public docs** -- OpenAPI export pipeline, `docs.finevent.io`
-- **Cursor pagination** -- for large historical dataset queries
+- **TÜİK real HTTP implementation** -- şu an auth-locked (SDMX 401, press API 403); çözüm bulunursa adapter tamamlanır
+- **SDK streaming** -- `client.stream()` async iterator (WebSocket consumer)
+- **SEC 10-K / 10-Q full text** -- 8-K ötesi filing tipleri
+- **Cursor pagination** -- büyük tarihsel dataset query'leri için
+- **Launch hazırlığı** -- GitHub polish (CI badge, CONTRIBUTING, topics, public yap), "Show HN" / LinkedIn
 
-Sprint 5+: SEC 10-K/10-Q full text, Bloomberg/ECB adapters, multi-tenant scale-out, bilanço PDF analizi.
+Sprint 6+: Bloomberg/ECB adapter, bilanço PDF analizi, historical backfill scriptleri.

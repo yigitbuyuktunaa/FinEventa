@@ -4,8 +4,10 @@ Polls 4 series (TUFE, policy rate, USD/TRY, gross FX reserves) and
 persists each data point via SourceAdapter.persist_batch() into
 kap_notifications with source='tcmb_evds'.
 
-Beat schedule: 09:00 Europe/Istanbul daily (UTC+3, no DST since 2016),
-registered in celery_app.py as crontab(hour=6, minute=0).
+Beat schedule: hourly at the top of the hour (UTC), registered in
+celery_app.py as crontab(minute=0). TCMB data is mostly daily or slower; the
+UPSERT overwrites the same point until new data appears, and hourly polling
+catches USD/TRY revisions sooner.
 """
 
 from __future__ import annotations
