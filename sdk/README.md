@@ -130,6 +130,70 @@ All inherit from `FineventaError`:
 Each carries `.message`, `.status_code`, and `.code` (from the API error envelope).
 The API key is never included in any exception message or `repr`.
 
+## Streaming
+
+Subscribe to real-time filing events over WebSocket. The server sends
+filings as they arrive, plus periodic heartbeats (~30 s) that the SDK
+consumes silently.
+
+### Sync streaming
+
+```python
+from fineventa import FineventaClient
+
+client = FineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...")
+
+for filing in client.filings.stream(source="kap"):
+    print(filing.ticker, filing.subject)
+```
+
+### Async streaming
+
+```python
+import asyncio
+from fineventa import AsyncFineventaClient
+
+async def main() -> None:
+    async with AsyncFineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...") as client:
+        async for filing in client.filings.stream(source="kap", ticker="AKBNK"):
+            print(filing.ticker, filing.subject, filing.published_at)
+
+asyncio.run(main())
+```
+
+### `client.filings.stream(...)` parameters
+
+| Param | Type | Default | Notes |
+|---|---|---|---|
+| `source` | str | None | Filter by source (kap, sec_edgar, ...) |
+| `ticker` | str | None | Filter by ticker; uppercased automatically |
+| `reconnect` | bool | True | Auto-reconnect on transient connection drops |
+| `max_reconnect_delay` | float | 30.0 | Backoff cap in seconds |
+
+### Reconnect behaviour
+
+When `reconnect=True` (the default), the SDK reconnects automatically on
+any connection drop that is not an auth failure. Backoff starts at 1 second
+and doubles on each attempt up to `max_reconnect_delay`.
+
+An `AuthError` is raised immediately on WebSocket close code 1008 (server
+rejected the key). Reconnecting with a bad key will never succeed, so the
+SDK does not retry.
+
+### At-least-once delivery
+
+The server guarantees at-least-once delivery per `external_id`. If you need
+exact-once semantics, deduplicate on `filing.external_id` in your consumer:
+
+```python
+seen: set[str] = set()
+for filing in client.filings.stream():
+    if filing.external_id in seen:
+        continue
+    seen.add(filing.external_id)
+    process(filing)
+```
+
 ## Related
 
 - Main project + API: see the repository root README.
