@@ -118,6 +118,7 @@ All authenticated endpoints require `Authorization: Bearer <KEY>`.
 | `GET /v1/kap/notifications` | KAP-only filings (backward-compatible namespace; returns `source="kap"` rows only). |
 | `GET /v1/kap/notifications/latest` | Most recent KAP notifications, non-paginated. |
 | `GET /v1/kap/notifications/{id}` | Single KAP notification with enrichment. Returns 404 for non-KAP IDs. |
+| `WS /v1/stream/filings` | Real-time stream of newly ingested filings. Optional `source` and `ticker` filters. Auth via `Authorization: Bearer` header or `?api_key=`. |
 | `GET /v1/health` | Postgres + Redis health probe. Public, no API key required. |
 
 The `/v1/kap/notifications` namespace is preserved for backward compatibility.
@@ -174,10 +175,37 @@ Full setup guide, config JSON blocks, and tool reference: [`mcp-server/README.md
 
 ---
 
+## Real-time Streaming (WebSocket)
+
+Connect once and receive new filings the moment they are ingested, instead of
+polling. A trading bot or AI agent subscribes to `WS /v1/stream/filings` with
+optional `source` and `ticker` filters and gets a JSON event per matching filing.
+
+```python
+import json
+from websockets.sync.client import connect
+
+url = "ws://localhost:8000/v1/stream/filings?source=kap&ticker=AKBNK"
+with connect(url, additional_headers={"Authorization": "Bearer bdt_live_<key>"}) as ws:
+    for raw in ws:
+        event = json.loads(raw)
+        if event["type"] == "filing":
+            print(event["data"]["subject"])
+```
+
+Event types: `connected` (initial ack with active filters), `filing` (a new
+filing, payload identical to `GET /v1/filings` rows), and `heartbeat` (periodic
+keepalive). Delivery is at-least-once on `external_id`; dedup client-side if you
+need exact-once. Browser clients that cannot set headers may pass the key as
+`?api_key=` (be aware it can appear in reverse-proxy logs; prefer the header).
+
+Under the hood, ingestion workers publish each new filing to Redis pub/sub and
+the API process fans out to all subscribed connections.
+
+---
+
 ## Coming Next
 
-- Python SDK -- typed client wrapping the REST API.
-- WebSocket streaming -- real-time filing events as they are ingested.
 - Historical backfill scripts -- seed months of SEC EDGAR and TCMB data on first run.
 
 ---

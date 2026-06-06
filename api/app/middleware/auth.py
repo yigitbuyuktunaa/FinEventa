@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Annotated, Final
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, WebSocket
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.repositories.api_keys import ApiKeyRepository
@@ -71,29 +71,28 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
     return token
 
 
-async def require_api_key(
-    request: Request,
-    session: Annotated[AsyncSession, Depends(get_session)],
+async def authenticate_token(
+    token: str | None,
+    session: AsyncSession,
 ) -> AuthContext:
-    """FastAPI dependency. Authenticates Authorization: Bearer <api_key>.
+    """Verify an API key token and return an AuthContext on success.
+
+    This is the token-verification core, decoupled from HTTP or WebSocket
+    transport.  Both require_api_key (HTTP) and authenticate_websocket (WS)
+    delegate here.
 
     Flow:
-    1. Parse the Bearer token from the Authorization header.
-    2. Reject tokens that cannot possibly match (format guard, avoids bcrypt).
-    3. Look up the API key row by prefix (repo already filters status + expiry).
-    4. Verify the full token against the stored bcrypt hash.
-    5. Fetch the owning user; reject if suspended.
-    6. Stamp last_used_at and commit (sync per architect decision -- bcrypt
-       already costs 100-120 ms so the extra 5-15 ms is negligible, and
-       fire-and-forget creates pool pressure / SIGTERM data loss risk).
-    7. Construct AuthContext from scalar fields only, set on request.state.auth,
-       and return it.
+    1. Reject tokens that cannot possibly match (format guard, avoids bcrypt).
+    2. Look up the API key row by prefix (repo already filters status + expiry).
+    3. Verify the full token against the stored bcrypt hash.
+    4. Fetch the owning user; reject if suspended.
+    5. Stamp last_used_at and commit.
+    6. Return an AuthContext built from scalar fields only.
 
     Raises:
-        InvalidAPIKey: 401 on any failure. The same exception type is used for
-            missing, malformed, and incorrect keys to avoid information leakage.
+        InvalidAPIKey: on any failure (missing, malformed, wrong hash, etc.).
+            Uniform exception type avoids information leakage.
     """
-    token = _extract_bearer_token(request.headers.get("authorization"))
     if token is None:
         raise InvalidAPIKey()
 
@@ -128,7 +127,7 @@ async def require_api_key(
     await api_key_repo.update_last_used(api_key.id)
     await session.commit()
 
-    ctx = AuthContext(
+    return AuthContext(
         api_key_id=api_key.id,
         key_prefix=api_key.key_prefix,
         tier=api_key.tier,  # authoritative source for rate limiting
@@ -136,5 +135,52 @@ async def require_api_key(
         user_email=user.email,
         user_status=user.status,
     )
+
+
+async def require_api_key(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> AuthContext:
+    """FastAPI dependency. Authenticates Authorization: Bearer <api_key>.
+
+    Flow:
+    1. Parse the Bearer token from the Authorization header.
+    2. Delegate token verification to authenticate_token().
+    3. Store the resulting AuthContext on request.state.auth and return it.
+
+    Raises:
+        InvalidAPIKey: 401 on any failure. The same exception type is used for
+            missing, malformed, and incorrect keys to avoid information leakage.
+    """
+    token = _extract_bearer_token(request.headers.get("authorization"))
+    ctx = await authenticate_token(token, session)
     request.state.auth = ctx
     return ctx
+
+
+async def authenticate_websocket(
+    websocket: WebSocket,
+    session: AsyncSession,
+) -> AuthContext | None:
+    """Authenticate a WebSocket connection from header or query-param token.
+
+    Tries Authorization: Bearer <token> first (programmatic clients), then
+    falls back to ?api_key=<token> (browser clients cannot set custom headers
+    on the WebSocket handshake).
+
+    Returns:
+        AuthContext on success, None on any auth failure.  The caller is
+        responsible for closing the socket on None.
+    """
+    # Prefer the Authorization header; fall back to the api_key query param so
+    # browser-based clients (which cannot set WS headers) can still authenticate.
+    raw_header = websocket.headers.get("authorization")
+    token = _extract_bearer_token(raw_header)
+    if token is None:
+        query_token = websocket.query_params.get("api_key")
+        token = query_token or None
+
+    try:
+        return await authenticate_token(token, session)
+    except InvalidAPIKey:
+        return None

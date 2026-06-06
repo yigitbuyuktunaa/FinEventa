@@ -16,9 +16,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.core.redis import close_redis_pool, create_redis_client
+from app.core.ws_manager import ConnectionManager
 from app.middleware.error_handler import register_exception_handlers
 from app.middleware.usage_tracking import UsageTrackingMiddleware
-from app.routers import admin, ai, companies, filings, health, kap, usage
+from app.routers import admin, ai, companies, filings, health, kap, stream, usage
 from app.utils.logging import configure_logging, get_logger
 
 settings = get_settings()
@@ -50,13 +51,19 @@ def _safe_redis_url(raw_url: str) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Manage app-scoped resources: Redis client."""
+    """Manage app-scoped resources: Redis client and WebSocket manager."""
     _settings = get_settings()
     app.state.redis = await create_redis_client(_settings)
     logger.info("redis_pool_created", url=_safe_redis_url(_settings.REDIS_URL))
+
+    ws_manager = ConnectionManager(max_queue_size=_settings.STREAM_MAX_QUEUE)
+    app.state.ws_manager = ws_manager
+    await ws_manager.start(app.state.redis)
+
     try:
         yield
     finally:
+        await ws_manager.stop()
         await close_redis_pool(app.state.redis)
         logger.info("redis_pool_closed")
 
@@ -93,4 +100,5 @@ app.include_router(ai.router, prefix="/v1")
 app.include_router(companies.router, prefix="/v1")
 app.include_router(filings.router, prefix="/v1")
 app.include_router(kap.router, prefix="/v1")
+app.include_router(stream.router, prefix="/v1")
 app.include_router(usage.router, prefix="/v1")

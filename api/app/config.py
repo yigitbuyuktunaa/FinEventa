@@ -169,6 +169,35 @@ class Settings(BaseSettings):
         return self
 
     # ------------------------------------------------------------------
+    # WebSocket streaming (Sprint 4E-2)
+    # ------------------------------------------------------------------
+    STREAM_HEARTBEAT_SECONDS: int = Field(
+        default=30,
+        gt=0,
+        description=(
+            "How many seconds of queue inactivity trigger a heartbeat frame. "
+            "Keeps proxies from closing idle WebSocket connections."
+        ),
+    )
+    STREAM_MAX_QUEUE: int = Field(
+        default=100,
+        gt=0,
+        description=(
+            "Maximum pending messages per WebSocket connection queue. "
+            "Excess messages are dropped and logged as stream_client_queue_full."
+        ),
+    )
+    STREAM_MAX_CONNECTIONS: int = Field(
+        default=1000,
+        gt=0,
+        description=(
+            "Maximum concurrent WebSocket stream connections per API process. "
+            "New connections beyond this are rejected with close code 1008 to "
+            "bound memory and per-event fan-out cost."
+        ),
+    )
+
+    # ------------------------------------------------------------------
     # KAP Scraper
     # ------------------------------------------------------------------
     KAP_FIXTURE_MODE: bool = Field(
