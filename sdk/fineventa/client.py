@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Iterator
 from datetime import datetime
 from types import TracebackType
 
 import httpx
+import websockets.sync.client
+from websockets.exceptions import ConnectionClosed
+from websockets.frames import CloseCode
 
 from fineventa._http import (
+    _parse_stream_message,
     build_filings_latest_params,
     build_filings_list_params,
     parse_envelope,
+    to_ws_url,
     transport_error_to_fineventa,
 )
 from fineventa.config import DEFAULT_API_URL
 from fineventa.exceptions import AuthError, FineventaError, error_for_status
 from fineventa.models import Filing, FilingDetail, FilingsPage, Health, Pagination
+
+# WebSocket path for the streaming endpoint.
+_STREAM_PATH = "/v1/stream/filings"
+
+# Reconnect backoff constants.
+_RECONNECT_INITIAL_DELAY: float = 1.0
+_RECONNECT_BACKOFF_FACTOR: float = 2.0
 
 # Module-level alias so the `latest` return annotation resolves `list` to the
 # builtin (not FilingsAPI.list) for mypy, and stays resolvable at runtime for
@@ -117,6 +131,69 @@ class FilingsAPI:
             raise FineventaError("Unexpected response shape: 'data' is not an object.")
 
         return FilingDetail.model_validate(raw_data)
+
+    def stream(
+        self,
+        *,
+        source: str | None = None,
+        ticker: str | None = None,
+        reconnect: bool = True,
+        max_reconnect_delay: float = 30.0,
+    ) -> Iterator[Filing]:
+        """Consume the real-time filings stream over WebSocket.
+
+        Maps to WS /v1/stream/filings. Yields Filing objects as the server
+        pushes them. Connected and heartbeat frames are consumed silently.
+
+        Delivery is at-least-once on external_id. Deduplicate on
+        filing.external_id in your consumer if you need exact-once semantics.
+
+        On connection drop (with reconnect=True), reconnects with exponential
+        backoff starting at 1 second, capped at max_reconnect_delay seconds.
+        On WebSocket close code 1008 (policy violation / auth failure) raises
+        AuthError immediately and does not reconnect.
+        """
+        params: dict[str, str] = {}
+        if source is not None:
+            params["source"] = source
+        if ticker is not None:
+            params["ticker"] = ticker.upper()
+
+        url = to_ws_url(self._client._api_url, _STREAM_PATH, params)
+        headers: dict[str, str] = {}
+        if self._client._api_key is not None:
+            headers["Authorization"] = f"Bearer {self._client._api_key}"
+
+        delay = _RECONNECT_INITIAL_DELAY
+
+        while True:
+            try:
+                with websockets.sync.client.connect(url, additional_headers=headers) as ws:
+                    delay = _RECONNECT_INITIAL_DELAY  # reset on successful connect
+                    for raw in ws:
+                        if not isinstance(raw, str):
+                            continue
+                        filing = _parse_stream_message(raw)
+                        if filing is not None:
+                            yield filing
+            except ConnectionClosed as exc:
+                if exc.rcvd is not None and exc.rcvd.code == CloseCode.POLICY_VIOLATION:
+                    raise AuthError(
+                        "WebSocket connection rejected: authentication failed."
+                    ) from exc
+                # Any other close code -- treat as a transient drop.
+                if not reconnect:
+                    return
+            except OSError:
+                # Connection refused or network unreachable.
+                if not reconnect:
+                    return
+
+            if not reconnect:
+                return
+
+            time.sleep(delay)
+            delay = min(delay * _RECONNECT_BACKOFF_FACTOR, max_reconnect_delay)
 
 
 class FineventaClient:

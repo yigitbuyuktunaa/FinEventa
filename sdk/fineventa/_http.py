@@ -6,11 +6,17 @@ exactly one copy of param-building, envelope parsing, and error mapping.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
+from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 import httpx
 
 from fineventa.exceptions import FineventaError
+
+if TYPE_CHECKING:
+    from fineventa.models import Filing
 
 
 def to_iso(value: str | datetime) -> str:
@@ -93,3 +99,56 @@ def parse_envelope(response: httpx.Response, path: str) -> dict[str, object]:
 def transport_error_to_fineventa(api_url: str) -> FineventaError:
     """Wrap a transport-level failure in a FineventaError without leaking credentials."""
     return FineventaError(f"Could not reach FinEventa API at {api_url}. Is it running?")
+
+
+def _parse_stream_message(raw: str) -> Filing | None:
+    """Parse one WebSocket text frame from the streaming endpoint.
+
+    Returns a Filing when the frame type is "filing".
+    Returns None for "connected" and "heartbeat" frames (no-op, continue looping).
+    Raises FineventaError for unknown types or malformed frames.
+
+    The runtime import of Filing is deferred inside the function body to avoid
+    a module-level circular import. models -> nothing; _http -> exceptions only.
+    The TYPE_CHECKING import at the top satisfies ruff's static name analysis.
+    """
+    # Runtime import: models does not import _http, so no circular dependency.
+    from fineventa.models import Filing as _Filing
+
+    try:
+        msg: object = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        raise FineventaError("Malformed JSON frame from streaming endpoint.") from exc
+
+    if not isinstance(msg, dict):
+        raise FineventaError("Unexpected frame shape: top-level value is not an object.")
+
+    frame_type = msg.get("type")
+    if frame_type in ("connected", "heartbeat"):
+        return None
+    if frame_type == "filing":
+        data = msg.get("data")
+        if not isinstance(data, dict):
+            raise FineventaError("Malformed 'filing' frame: 'data' is not an object.")
+        return _Filing.model_validate(data)
+
+    raise FineventaError(f"Unknown stream frame type: {frame_type!r}.")
+
+
+def to_ws_url(api_url: str, path: str, params: dict[str, str]) -> str:
+    """Build a WebSocket URL from an HTTP api_url, path, and query params.
+
+    Converts leading http:// to ws:// and https:// to wss://.
+    The path is joined directly (api_url must already have trailing slash stripped).
+    """
+    if api_url.startswith("https://"):
+        ws_base = "wss://" + api_url[len("https://") :]
+    elif api_url.startswith("http://"):
+        ws_base = "ws://" + api_url[len("http://") :]
+    else:
+        ws_base = api_url
+
+    url = ws_base + path
+    if params:
+        url = url + "?" + urlencode(params)
+    return url
