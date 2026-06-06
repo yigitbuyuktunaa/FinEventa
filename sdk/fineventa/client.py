@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from fineventa._http import (
+    build_filings_latest_params,
+    build_filings_list_params,
+    parse_envelope,
+    transport_error_to_fineventa,
+)
 from fineventa.config import DEFAULT_API_URL
 from fineventa.exceptions import AuthError, FineventaError, error_for_status
 from fineventa.models import Filing, FilingDetail, FilingsPage, Health, Pagination
@@ -43,22 +49,17 @@ class FilingsAPI:
         ``from_`` maps to the wire param ``from`` to avoid the Python keyword.
         ticker is uppercased automatically.
         """
-        params: dict[str, str | int | bool] = {"limit": limit, "offset": offset}
-
-        if source is not None:
-            params["source"] = source
-        if ticker is not None:
-            params["ticker"] = ticker.upper()
-        if filing_type is not None:
-            params["filing_type"] = filing_type
-        if category is not None:
-            params["category"] = category
-        if enrichment_status is not None:
-            params["enrichment_status"] = enrichment_status
-        if from_ is not None:
-            params["from"] = _to_iso(from_)
-        if to is not None:
-            params["to"] = _to_iso(to)
+        params = build_filings_list_params(
+            source=source,
+            ticker=ticker,
+            filing_type=filing_type,
+            category=category,
+            enrichment_status=enrichment_status,
+            from_=from_,
+            to=to,
+            limit=limit,
+            offset=offset,
+        )
 
         envelope = self._client._get("/v1/filings", params=params)
         raw_items = envelope.get("data")
@@ -88,17 +89,13 @@ class FilingsAPI:
         Maps to GET /v1/filings/latest. Returns list[FilingDetail]; pagination is null.
         ticker is uppercased automatically.
         """
-        params: dict[str, str | int | bool] = {
-            "limit": limit,
-            "include_pending": include_pending,
-        }
-
-        if source is not None:
-            params["source"] = source
-        if ticker is not None:
-            params["ticker"] = ticker.upper()
-        if category is not None:
-            params["category"] = category
+        params = build_filings_latest_params(
+            limit=limit,
+            source=source,
+            ticker=ticker,
+            category=category,
+            include_pending=include_pending,
+        )
 
         envelope = self._client._get("/v1/filings/latest", params=params)
         raw_items = envelope.get("data")
@@ -181,31 +178,14 @@ class FineventaClient:
         try:
             response = self._http.get(path, params=params, headers=headers)
         except httpx.TimeoutException as exc:
-            raise FineventaError(
-                f"Could not reach FinEventa API at {self._api_url}. Is it running?"
-            ) from exc
+            raise transport_error_to_fineventa(self._api_url) from exc
         except httpx.TransportError as exc:
-            raise FineventaError(
-                f"Could not reach FinEventa API at {self._api_url}. Is it running?"
-            ) from exc
+            raise transport_error_to_fineventa(self._api_url) from exc
 
         if response.is_success:
-            return self._parse_envelope(response, path)
+            return parse_envelope(response, path)
 
         raise error_for_status(response)
-
-    @staticmethod
-    def _parse_envelope(response: httpx.Response, path: str) -> dict[str, object]:
-        """Parse a 2xx response body as a JSON envelope dict."""
-        try:
-            payload: object = response.json()
-        except (ValueError, httpx.DecodingError) as exc:
-            raise FineventaError(f"FinEventa API returned malformed JSON for {path}.") from exc
-
-        if not isinstance(payload, dict):
-            raise FineventaError(f"Unexpected response shape from FinEventa API: {path}.")
-
-        return payload
 
     # ------------------------------------------------------------------
     # Top-level endpoints
@@ -244,18 +224,6 @@ class FineventaClient:
     def __repr__(self) -> str:
         masked = "***" if self._api_key else "None"
         return f"FineventaClient(api_url={self._api_url!r}, api_key={masked})"
-
-
-# ------------------------------------------------------------------
-# Internal helpers
-# ------------------------------------------------------------------
-
-
-def _to_iso(value: str | datetime) -> str:
-    """Convert a datetime or an already-formatted string to an ISO 8601 string."""
-    if isinstance(value, datetime):
-        return value.isoformat()
-    return value
 
 
 # Re-export AuthError so callers that check isinstance(e, AuthError) can import
