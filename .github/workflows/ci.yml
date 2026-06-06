@@ -207,3 +207,48 @@ jobs:
 
       - name: pytest
         run: pytest --cov=fineventa -q
+
+  # -------------------------------------------------------------------------
+  # Telegram bot recipe lint, type-check, and tests
+  # -------------------------------------------------------------------------
+  telegram-bot:
+    name: Telegram bot recipe
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: recipes/telegram-bot
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-tgbot-${{ hashFiles('recipes/telegram-bot/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-tgbot-
+
+      - name: Install local SDK
+        run: pip install -e ../../sdk
+
+      - name: Install recipe with dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: ruff format check
+        run: ruff format --check .
+
+      - name: ruff lint
+        run: ruff check .
+
+      - name: mypy type-check
+        run: mypy fineventa_telegram_bot
+
+      - name: pytest
+        run: pytest -q
