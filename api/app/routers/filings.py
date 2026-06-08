@@ -25,6 +25,7 @@ from app.schemas.ai import (
     SentimentResponseSchema,
     SummaryResponseSchema,
 )
+from app.schemas.extractions import ExtractionResponseSchema
 from app.schemas.kap import FilingDetailResponseSchema, FilingResponseSchema
 from app.schemas.pagination import Envelope, build_pagination
 from app.schemas.reactions import HistoricalContextResponseSchema
@@ -33,6 +34,7 @@ from app.services.ai_endpoint_helpers import (
     build_sentiment_response,
     build_summary_response,
 )
+from app.services.extraction_context import build_extraction
 from app.services.historical_context import build_historical_context
 
 router = APIRouter(prefix="/filings", tags=["filings"])
@@ -284,4 +286,39 @@ async def get_filing_historical_context(
     Returns 404 when filing_id does not exist.
     """
     data = await build_historical_context(filing_id=filing_id, session=session)
+    return Envelope(data=data)
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/filings/{filing_id}/extraction
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{filing_id}/extraction",
+    response_model=Envelope[ExtractionResponseSchema],
+    response_model_exclude={"pagination"},
+)
+async def get_filing_extraction(
+    filing_id: int = Path(..., ge=1),
+    _ctx: AuthContext = Depends(require_rate_limit),
+    session: AsyncSession = Depends(get_session),
+) -> Envelope[ExtractionResponseSchema]:
+    """Return AI-extracted typed facts for a processed filing.
+
+    Each field in the response is paired with a verbatim evidence snippet from
+    the original filing text so callers can verify the extraction against the
+    source document.
+
+    The extraction is produced by an AI model and must be verified against the
+    source before use. It is NOT investment advice.
+
+    Non-extractable filing types (e.g. general announcements) and filings whose
+    extraction has not yet run both return HTTP 200 with an explicit status
+    (not_applicable or pending) rather than an error code. The reason field
+    explains why structured data is absent.
+
+    Returns 404 when filing_id does not exist.
+    """
+    data = await build_extraction(filing_id=filing_id, session=session)
     return Envelope(data=data)

@@ -161,3 +161,41 @@ class ExtractionParseOutput(BaseModel):
     fields: dict[str, object]
     evidence: dict[str, str] = Field(default_factory=dict)
     confidence: float = Field(ge=0.0, le=1.0)
+
+
+# -----------------------------------------------------------------------
+# Read endpoint response schema
+# -----------------------------------------------------------------------
+
+# Fixed disclaimer text; always present in ExtractionResponseSchema so the
+# AI-generated nature of the facts is never implicit.
+EXTRACTION_DISCLAIMER: str = (
+    "Facts extracted by an AI model from the filing text; verify against the source. "
+    "Not investment advice."
+)
+
+
+class ExtractionResponseSchema(BaseModel):
+    """Response payload for GET /v1/filings/{filing_id}/extraction.
+
+    status is one of:
+      computed        -- fields and evidence are populated with extracted facts.
+      pending         -- extraction worker has not run for this filing yet.
+      not_applicable  -- this filing type does not produce structured facts.
+      unavailable     -- extraction was attempted but failed; see reason.
+
+    fields and evidence are null for all non-computed statuses.
+    disclaimer is always present.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    filing_id: int
+    status: str
+    extraction_type: str | None = None
+    fields: dict[str, object] | None = None
+    evidence: dict[str, str] | None = None
+    confidence: float | None = None
+    schema_version: str | None = None
+    reason: str | None = None
+    disclaimer: str = EXTRACTION_DISCLAIMER
