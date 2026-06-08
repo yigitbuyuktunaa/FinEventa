@@ -59,16 +59,19 @@ class Settings(BaseSettings):
         default=None,
         description="Anthropic API key. Required in production for AI enrichment.",
     )
-    OPENAI_API_KEY: str | None = Field(
-        default=None,
-        description="OpenAI API key used as Claude failover.",
-    )
     AI_PRIMARY_MODEL: str = Field(
         default="claude-haiku-4-5-20251001",
         description=(
             "Anthropic model identifier used as the primary enrichment model. "
             "Must be a key in app.utils.costs.MODEL_PRICING_PER_MTOK so the "
             "cost calculator can price its responses."
+        ),
+    )
+    AI_FAILOVER_MODEL: str = Field(
+        default="claude-sonnet-4-6",
+        description=(
+            "Anthropic model used as failover when the primary model call fails. "
+            "Must be registered in MODEL_PRICING_PER_MTOK."
         ),
     )
 
@@ -149,6 +152,17 @@ class Settings(BaseSettings):
         if self.AI_PRIMARY_MODEL not in MODEL_PRICING_PER_MTOK:
             raise ValueError(
                 f"AI_PRIMARY_MODEL '{self.AI_PRIMARY_MODEL}' is not registered in "
+                "MODEL_PRICING_PER_MTOK. Add pricing in app/utils/costs.py first."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _validate_ai_failover_model_registered(self) -> "Settings":
+        from app.utils.costs import MODEL_PRICING_PER_MTOK
+
+        if self.AI_FAILOVER_MODEL not in MODEL_PRICING_PER_MTOK:
+            raise ValueError(
+                f"AI_FAILOVER_MODEL '{self.AI_FAILOVER_MODEL}' is not registered in "
                 "MODEL_PRICING_PER_MTOK. Add pricing in app/utils/costs.py first."
             )
         return self
