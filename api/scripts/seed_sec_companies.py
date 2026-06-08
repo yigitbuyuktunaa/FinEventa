@@ -46,7 +46,7 @@ async def _run(limit: int | None, fixture_dir: Path | None) -> None:
 
     from app.config import get_settings
     from app.db.repositories.sec_companies import SecCompanyRepository
-    from app.db.session import async_session_factory
+    from app.db.session import AsyncSessionFactory
     from app.services.sources.sec_edgar import SecEdgarAdapter
 
     settings = get_settings()
@@ -69,7 +69,7 @@ async def _run(limit: int | None, fixture_dir: Path | None) -> None:
 
     start = time.monotonic()
 
-    async with httpx.AsyncClient() as http_client, async_session_factory() as session:
+    async with httpx.AsyncClient() as http_client, AsyncSessionFactory() as session:
         repo = SecCompanyRepository(session)
         adapter = SecEdgarAdapter(
             http_client=http_client,
