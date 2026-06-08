@@ -4,12 +4,21 @@ Tests hit the real FastAPI app via httpx ASGI transport with a real
 PostgreSQL test DB and real Redis instance (injected by real_app_client and
 conftest.py fixtures).
 
+The integration harness shares the test's db_session with the app (get_session
+is overridden). After seeding we call db_session.expire_all() so the app's
+request reads the rows fresh from the DB rather than from the identity map
+(which can otherwise hide a just-created enrichment). Object ids are captured as
+plain ints BEFORE expire_all so the URLs and assertions never trigger an async
+lazy-load on an expired attribute.
+
 Coverage:
   - 200 full stats for a SEC filing whose cohort has computed reactions.
-    Asserts disclaimer present, sample_size correct, low_confidence correct.
-  - insufficient-data (200) for a KAP filing (non-SEC).
+  - low_confidence True/False by cohort size.
+  - ticker_cut present when the ticker has reactions.
+  - insufficient-data (200) for a KAP filing (non-SEC, has a cohort key).
   - insufficient-data (200) for a filing with no enrichment.
   - 404 for a missing filing id.
+  - disclaimer always present in the data payload.
 
 Test naming convention: test_<subject>_<expected_outcome>_when_<condition>
 """
@@ -32,7 +41,7 @@ def _auth(key: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Seed helper
+# Seed helpers
 # ---------------------------------------------------------------------------
 
 
@@ -135,7 +144,7 @@ async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
     full_key, _ = seeded_api_key
     event_subtype = "agm_egm"
 
-    pivot_filing: KapNotification | None = None
+    pivot_id: int | None = None
     for i in range(5):
         filing = await _seed_sec_filing_with_enrichment(
             db_session,
@@ -145,7 +154,7 @@ async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
             published_at=_base_time + timedelta(days=i),
         )
         if i == 0:
-            pivot_filing = filing
+            pivot_id = filing.id
         await _seed_reaction(
             db_session,
             notification_id=filing.id,
@@ -153,12 +162,13 @@ async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
             event_date=(_base_time + timedelta(days=i)).date(),
         )
 
+    assert pivot_id is not None
     await db_session.commit()
-    assert pivot_filing is not None
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{pivot_filing.id}/historical-context",
+        f"/v1/filings/{pivot_id}/historical-context",
         headers=_auth(full_key),
     )
 
@@ -166,10 +176,9 @@ async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
     assert response.status_code == 200
     body = response.json()
     assert "pagination" not in body
-    assert body["disclaimer"] == HISTORICAL_CONTEXT_DISCLAIMER
 
     data = body["data"]
-    assert data["filing_id"] == pivot_filing.id
+    assert data["filing_id"] == pivot_id
     assert data["window"] == "0_1"
     assert data["sample_size"] == 5
     assert data["stats"] is not None
@@ -196,7 +205,7 @@ async def test_historical_context_low_confidence_false_when_large_cohort(
     full_key, _ = seeded_api_key
     event_subtype = "share_buyback"
 
-    pivot_filing: KapNotification | None = None
+    pivot_id: int | None = None
     for i in range(LOW_CONFIDENCE_THRESHOLD):
         filing = await _seed_sec_filing_with_enrichment(
             db_session,
@@ -206,7 +215,7 @@ async def test_historical_context_low_confidence_false_when_large_cohort(
             published_at=_base_time + timedelta(days=i),
         )
         if i == 0:
-            pivot_filing = filing
+            pivot_id = filing.id
         await _seed_reaction(
             db_session,
             notification_id=filing.id,
@@ -214,12 +223,13 @@ async def test_historical_context_low_confidence_false_when_large_cohort(
             event_date=(_base_time + timedelta(days=i)).date(),
         )
 
+    assert pivot_id is not None
     await db_session.commit()
-    assert pivot_filing is not None
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{pivot_filing.id}/historical-context",
+        f"/v1/filings/{pivot_id}/historical-context",
         headers=_auth(full_key),
     )
 
@@ -238,12 +248,11 @@ async def test_historical_context_ticker_cut_present_when_ticker_has_reactions(
     _base_time: datetime,
 ) -> None:
     # Arrange: 3 AAPL + 2 MSFT filings of the same event_subtype, all computed.
-    # ticker_cut for the pivot (AAPL) should be present with count=3 (but since
-    # min_n=1 and there are 3 AAPL reactions it should be non-null).
+    # ticker_cut for the pivot (AAPL) should be present (3 AAPL reactions).
     full_key, _ = seeded_api_key
     event_subtype = "capital_increase"
 
-    pivot_filing: KapNotification | None = None
+    pivot_id: int | None = None
     for i, (ticker, suffix) in enumerate(
         [
             ("AAPL", "000"),
@@ -261,7 +270,7 @@ async def test_historical_context_ticker_cut_present_when_ticker_has_reactions(
             published_at=_base_time + timedelta(days=i),
         )
         if i == 0:
-            pivot_filing = filing
+            pivot_id = filing.id
         await _seed_reaction(
             db_session,
             notification_id=filing.id,
@@ -269,12 +278,13 @@ async def test_historical_context_ticker_cut_present_when_ticker_has_reactions(
             event_date=(_base_time + timedelta(days=i)).date(),
         )
 
+    assert pivot_id is not None
     await db_session.commit()
-    assert pivot_filing is not None
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{pivot_filing.id}/historical-context",
+        f"/v1/filings/{pivot_id}/historical-context",
         headers=_auth(full_key),
     )
 
@@ -294,7 +304,8 @@ async def test_historical_context_insufficient_data_when_kap_filing(
     db_session: AsyncSession,
     _base_time: datetime,
 ) -> None:
-    # Arrange: a KAP filing with enrichment (reactions only exist for sec_edgar).
+    # Arrange: a KAP filing WITH an enrichment (so it has a cohort key), but
+    # reactions only exist for sec_edgar -> empty cohort -> non-SEC-source reason.
     full_key, _ = seeded_api_key
     notif_repo = KapNotificationRepository(db_session)
     enrich_repo = KapEnrichmentRepository(db_session)
@@ -330,18 +341,19 @@ async def test_historical_context_insufficient_data_when_kap_filing(
         ai_cost_usd=0.001,
         prompt_version="v1",
     )
+    kap_id = kap_filing.id
     await db_session.commit()
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{kap_filing.id}/historical-context",
+        f"/v1/filings/{kap_id}/historical-context",
         headers=_auth(full_key),
     )
 
     # Assert: 200 with sample_size=0 and reason mentioning source
     assert response.status_code == 200
-    body = response.json()
-    data = body["data"]
+    data = response.json()["data"]
     assert data["sample_size"] == 0
     assert data["stats"] is None
     assert data["ticker_cut"] is None
@@ -374,11 +386,13 @@ async def test_historical_context_insufficient_data_when_no_enrichment(
         published_at=_base_time,
         filing_type="10-K",
     )
+    filing_id = filing.id
     await db_session.commit()
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{filing.id}/historical-context",
+        f"/v1/filings/{filing_id}/historical-context",
         headers=_auth(full_key),
     )
 
@@ -413,7 +427,7 @@ async def test_historical_context_returns_404_when_filing_not_found(
 
 
 @pytest.mark.integration
-async def test_historical_context_disclaimer_always_present_in_full_response(
+async def test_historical_context_disclaimer_always_present_in_data(
     real_app_client: AsyncClient,
     seeded_api_key: tuple[str, ApiKey],
     db_session: AsyncSession,
@@ -435,17 +449,19 @@ async def test_historical_context_disclaimer_always_present_in_full_response(
         abnormal_return=0.02,
         event_date=_base_time.date(),
     )
+    filing_id = filing.id
     await db_session.commit()
+    db_session.expire_all()
 
     # Act
     response = await real_app_client.get(
-        f"/v1/filings/{filing.id}/historical-context",
+        f"/v1/filings/{filing_id}/historical-context",
         headers=_auth(full_key),
     )
 
-    # Assert: disclaimer is present and equals the canonical string.
+    # Assert: the historical-context disclaimer lives in the data payload.
+    # (The Envelope's top-level disclaimer is the global API disclaimer, a
+    # different string, so we assert on data.disclaimer specifically.)
     assert response.status_code == 200
     body = response.json()
-    # Disclaimer is in the Envelope top-level AND in the data payload.
-    assert body["disclaimer"] == HISTORICAL_CONTEXT_DISCLAIMER
     assert body["data"]["disclaimer"] == HISTORICAL_CONTEXT_DISCLAIMER
