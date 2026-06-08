@@ -487,6 +487,95 @@ Possible `reason` values:
 
 ---
 
+## GET /v1/filings/{filing_id}/extraction
+
+Returns AI-extracted typed facts for a single filing. Each extracted field is
+paired with a verbatim evidence snippet from the original filing text so the
+caller can verify the extraction against the source document.
+
+The extraction is produced by an AI model. It must be verified before use and
+is NOT investment advice. The `disclaimer` field is always present.
+
+Non-extractable filing types (general announcements, etc.) return
+`status="not_applicable"` rather than an error. Filings whose extraction worker
+has not yet run return `status="pending"`. Both are HTTP 200.
+
+**Path param:** `filing_id` -- positive integer.
+
+**Four status states:**
+
+| status | Meaning |
+|---|---|
+| `computed` | `fields`, `evidence`, and `confidence` are populated. |
+| `pending` | Extraction worker has not run for this filing yet. |
+| `not_applicable` | This filing type does not yield structured facts. |
+| `unavailable` | Extraction was attempted but failed; `reason` explains why. |
+
+**Successful response (computed dividend):**
+
+```json
+{
+  "data": {
+    "filing_id": 42,
+    "status": "computed",
+    "extraction_type": "dividend",
+    "fields": {
+      "amount_per_share": 0.25,
+      "currency": "USD",
+      "dividend_kind": "cash",
+      "ex_date": "2025-04-15",
+      "payment_date": "2025-05-01",
+      "gross_or_net": "gross"
+    },
+    "evidence": {
+      "amount_per_share": "a cash dividend of $0.25 per share",
+      "ex_date": "ex-dividend date of April 15, 2025",
+      "payment_date": "payable on May 1, 2025"
+    },
+    "confidence": 0.94,
+    "schema_version": "v1",
+    "reason": null,
+    "disclaimer": "Facts extracted by an AI model from the filing text; verify against the source. Not investment advice."
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
+
+**Non-computed response (pending example):**
+
+```json
+{
+  "data": {
+    "filing_id": 17,
+    "status": "pending",
+    "extraction_type": null,
+    "fields": null,
+    "evidence": null,
+    "confidence": null,
+    "schema_version": null,
+    "reason": "extraction has not run for this filing yet",
+    "disclaimer": "Facts extracted by an AI model from the filing text; verify against the source. Not investment advice."
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
+
+Possible `reason` values:
+- `"extraction has not run for this filing yet"` -- status pending
+- `"this filing type does not yield structured facts"` -- status not_applicable
+- `"extraction was attempted but no structured data could be produced"` -- status unavailable (generic)
+- any string set by the worker -- status unavailable (specific, e.g. AI parse failure message)
+
+**Error responses:**
+
+| Status | Condition |
+|---|---|
+| 404 | `filing_id` does not exist |
+| 401 | Missing or invalid API key |
+| 429 | Rate limit exceeded |
+
+---
+
 ## Backward Compatibility: /v1/kap/notifications
 
 The `/v1/kap/notifications/*` namespace is preserved from Sprint 1/2 and returns

@@ -116,6 +116,7 @@ All authenticated endpoints require `Authorization: Bearer <KEY>`.
 | `GET /v1/filings/{id}/sentiment` | Stored AI sentiment score. Same 4-state response pattern as `/summary`. |
 | `GET /v1/filings/{id}/classify` | Stored AI category classification. Same 4-state response pattern as `/summary`. |
 | `GET /v1/filings/{id}/historical-context` | Historical reaction distribution for similar past filings (base rate, not a forecast). Returns sample size, percentile stats, and a fixed disclaimer. Reaction data available for SEC EDGAR filings only. |
+| `GET /v1/filings/{id}/extraction` | AI-extracted typed facts with provenance (evidence snippets per field). Verify against the source; not a forecast. Non-extractable and pending filings return an explicit status rather than an error. |
 | `GET /v1/kap/notifications` | KAP-only filings (backward-compatible namespace; returns `source="kap"` rows only). |
 | `GET /v1/kap/notifications/latest` | Most recent KAP notifications, non-paginated. |
 | `GET /v1/kap/notifications/{id}` | Single KAP notification with enrichment. Returns 404 for non-KAP IDs. |
