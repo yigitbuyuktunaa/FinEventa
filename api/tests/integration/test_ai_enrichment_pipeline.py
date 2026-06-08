@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import KapEnrichment, KapNotification
+from app.db.models import FilingExtraction, KapEnrichment, KapNotification
 from app.workers.ai_worker import (
     _enqueue_pending_enrichments_for_session,
     _enrich_async,
@@ -405,3 +405,13 @@ async def test_worker_persists_event_subtype_from_enrichment(
     )
     enrichment = enrichment_result.scalar_one()
     assert enrichment.event_subtype == "share_buyback"
+
+    # The extraction step runs after enrichment and gates on event_subtype.
+    # "share_buyback" maps to extraction_type "buyback", so the worker must have
+    # written a computed extraction row in the same run.
+    extraction_result = await db_session.execute(
+        select(FilingExtraction).where(FilingExtraction.notification_id == notification_id)
+    )
+    extraction = extraction_result.scalar_one()
+    assert extraction.status == "computed"
+    assert extraction.extraction_type == "buyback"
