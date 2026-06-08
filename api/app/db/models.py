@@ -165,6 +165,13 @@ class KapNotification(Base):
         lazy="noload",
         cascade="all, delete-orphan",
     )
+    extraction: Mapped["FilingExtraction | None"] = relationship(
+        "FilingExtraction",
+        back_populates="notification",
+        uselist=False,
+        lazy="noload",
+        cascade="all, delete-orphan",
+    )
 
     __table_args__ = (
         CheckConstraint(
@@ -460,6 +467,14 @@ class ApiUsage(Base):
 # Valid reaction status values -- must match the DB CHECK constraint.
 REACTION_STATUSES = frozenset({"pending", "computed", "unavailable"})
 
+# ---------------------------------------------------------------------------
+# Sprint 5-5a: Filing AI extractions
+# ---------------------------------------------------------------------------
+
+
+# Valid extraction status values -- must match the DB CHECK constraint.
+EXTRACTION_STATUSES = frozenset({"pending", "computed", "not_applicable", "unavailable"})
+
 
 class FilingReaction(Base):
     """Precomputed short-term market reaction for a single filing.
@@ -526,4 +541,78 @@ class FilingReaction(Base):
         ),
         # Plain status index: cohort aggregation joins on status='computed'.
         Index("ix_filing_reactions_status", "status"),
+    )
+
+
+_EXTRACTION_STATUS_SQL = (
+    "status IN (" + ", ".join(f"'{s}'" for s in sorted(EXTRACTION_STATUSES)) + ")"
+)
+
+
+class FilingExtraction(Base):
+    """AI-extracted typed facts for a single filing notification.
+
+    Stores structured data pulled from the filing text (dividend amount,
+    buyback size, deal value, guidance ranges, relevant dates) so that
+    downstream endpoints can serve typed facts without re-calling the AI.
+
+    status lifecycle:
+      pending         -- row inserted; extraction worker has not run yet.
+      computed        -- fields/evidence are populated with extracted data.
+      not_applicable  -- filing type does not yield structured facts.
+      unavailable     -- extraction failed; see unavailable_reason.
+
+    The PK is notification_id (one extraction row per filing), mirroring
+    the KapEnrichment / FilingReaction one-to-one pattern.
+    extraction_type is set for 'computed' rows; NULL for not_applicable/unavailable.
+    """
+
+    __tablename__ = "filing_extractions"
+
+    notification_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("kap_notifications.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # "pending" | "computed" | "not_applicable" | "unavailable"
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Extraction type label, e.g. "dividend", "buyback", "capital_increase",
+    # "m_and_a", "financial_result". NULL when status is not_applicable/unavailable.
+    extraction_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Validated typed payload (field-name -> typed value).
+    fields: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # type: ignore[type-arg]
+    # Verbatim snippet map (field-name -> source text).
+    evidence: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # type: ignore[type-arg]
+    schema_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    confidence_score: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
+    ai_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    ai_cost_usd: Mapped[float | None] = mapped_column(Numeric(10, 6), nullable=True)
+    prompt_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Human-readable reason when status='unavailable'.
+    unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when status transitions to 'computed', 'not_applicable', or 'unavailable'.
+    computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    notification: Mapped["KapNotification"] = relationship(
+        "KapNotification",
+        back_populates="extraction",
+        lazy="noload",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            _EXTRACTION_STATUS_SQL,
+            name="ck_filing_extractions_status",
+        ),
+        # GIN index: JSONB containment queries on fields.
+        Index(
+            "idx_filing_extractions_fields_gin",
+            "fields",
+            postgresql_using="gin",
+        ),
+        # Btree index: filter/group by extraction_type.
+        Index("idx_filing_extractions_type", "extraction_type"),
     )
