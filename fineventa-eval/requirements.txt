@@ -1,0 +1,17 @@
+# Core pipeline
+pandas>=2.0
+numpy>=1.24
+yfinance>=0.2.40
+scipy>=1.11
+scikit-learn>=1.3
+pyyaml>=6.0
+python-dotenv>=1.0
+requests>=2.31
+beautifulsoup4>=4.12
+python-dateutil>=2.8
+pytz>=2024.1
+
+# Optional LLM providers (only needed for real, non-mock sentiment).
+# Uncomment whichever you use, or `pip install anthropic` / `pip install openai`.
+# anthropic>=0.40
+# openai>=1.40
