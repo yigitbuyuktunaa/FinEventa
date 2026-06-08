@@ -222,6 +222,32 @@ the API process fans out to all subscribed connections.
 
 ---
 
+## How We Evaluate Our AI
+
+Most projects ship an "AI sentiment" field and never say whether it means
+anything. We measured ours. [`fineventa-eval/`](fineventa-eval/) is a
+self-contained event-study pipeline that asks one honest question:
+
+> Does the LLM's sentiment, formed from the **filing text alone**, predict the
+> stock's short-term market reaction?
+
+It scores ~500 S&P 100 SEC 8-K filings (text only, strict no-leakage), computes
+the realized abnormal return around each filing independently, and compares the
+two. The headline finding, after correcting an event-window bug that first
+produced a spurious negative result: **no reliable short-term predictive
+relationship** (Spearman rho = +0.03, p = 0.53). In other words, the AI reads
+tone correctly, but tone does not forecast next-day price moves. This is exactly
+why the API documents `sentiment_score` as "textual tone, not a price forecast
+or investment advice", and the finding now backs that wording with data.
+
+The pipeline is reproducible and runs as an offline CI gate: it recomputes the
+published metrics from committed recorded outputs with no API call and no
+network, so a future prompt or model change cannot silently break the result.
+Full methodology and limitations: [`docs/eval-methodology.md`](docs/eval-methodology.md)
+and [`fineventa-eval/reports/SONUC_RAPORU.md`](fineventa-eval/reports/SONUC_RAPORU.md).
+
+---
+
 ## Coming Next
 
 - Historical backfill scripts -- seed months of SEC EDGAR and TCMB data on first run.

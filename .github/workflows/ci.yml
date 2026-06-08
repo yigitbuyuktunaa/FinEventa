@@ -252,3 +252,46 @@ jobs:
 
       - name: pytest
         run: pytest -q
+
+  # -------------------------------------------------------------------------
+  # Evaluation harness: offline regression gate (no network, no API calls).
+  # Recomputes the headline metric from committed recorded outputs and asserts
+  # it matches the committed baseline.
+  # -------------------------------------------------------------------------
+  eval:
+    name: Eval harness
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: fineventa-eval
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-eval-${{ hashFiles('fineventa-eval/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-eval-
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest ruff
+
+      - name: ruff format check
+        run: ruff format --check src tests
+
+      - name: ruff lint
+        run: ruff check src tests
+
+      - name: pytest
+        run: pytest -q

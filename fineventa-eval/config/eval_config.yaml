@@ -1,0 +1,51 @@
+# Level 1 MVP evaluation configuration.
+# These values are intentionally conservative and small. See README and
+# docs/eval-methodology.md (in the main FinEventa repo) for the Level 2/3 design.
+
+# Date range for the filings we collect (filing_date filter).
+#
+# LEAKAGE / MEMORIZATION CONTROL (important): the window is intentionally set
+# AFTER the scoring model's reliable knowledge cutoff. For Claude Haiku 4.5 that
+# cutoff is 2025-02-28, so any filing here postdates training and its realized
+# price reaction cannot exist in the model's training data. This makes outcome
+# memorization impossible by construction. A ~3-month buffer is left after the
+# cutoff because training data can slightly overrun the stated date.
+# If you switch scoring models, move this window after THAT model's cutoff.
+start_date: 2025-06-01
+end_date: 2026-05-31
+
+# Benchmark used to compute abnormal return (market-adjusted, alpha=0/beta=1).
+# Level 2 TODO: replace with a market-model regression on an estimation window.
+benchmark: SPY
+
+# We only study 8-K filings in this MVP.
+form_type: 8-K
+
+# Cap per ticker. 5 for the full top-100 study (~100 tickers -> ~400-500 filings).
+# Lower cap + more tickers = more independent companies, less within-company
+# clustering, better statistical power to test whether the negative Spearman
+# relationship from the mid-size run is robust or a small-sample artifact.
+max_filings_per_ticker: 5
+
+# Event window in trading days. MVP only implements [0, +1] (close-to-close).
+# Level 2 TODO: also report [0, 0] and [-1, +1] as robustness windows.
+event_window: [0, 1]
+
+# SEC acceptance time cutoff (Eastern Time). Filings accepted at/after this
+# wall-clock time are treated as next-trading-day events.
+after_close_cutoff_et: "16:00"
+
+# Direction-label threshold on abnormal return:
+#   abnormal_return >  +threshold -> positive
+#   abnormal_return <  -threshold -> negative
+#   otherwise                     -> neutral
+neutral_threshold: 0.0025
+
+# SEC requires a descriptive User-Agent with contact info.
+# This is a fallback only; prefer setting SEC_USER_AGENT in your environment.
+# REPLACE the contact address with your own before running real collection.
+sec_user_agent: "FinEventa research contact@example.com"
+
+# Truncate very long filing text before sending to the LLM (characters).
+# We store a was_truncated flag so truncation is auditable.
+max_filing_chars: 20000

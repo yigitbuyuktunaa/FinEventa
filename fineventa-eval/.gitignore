@@ -1,0 +1,30 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Generated data and reports (keep the directories via .gitkeep).
+# The large raw filing dump is never committed (regenerable via collect_filings).
+data/raw/*.csv
+data/processed/*.csv
+data/outputs/*
+reports/eval_report.md
+
+# Exception: commit the small RECORDED OUTPUTS so the published result is
+# reproducible and the CI gate can recompute metrics with no API call and no
+# network. These are the LLM scores, the price-derived labels, and the metric
+# baseline. Keeping them tracked is the whole point of the offline regression gate.
+!data/processed/event_returns.csv
+!data/outputs/ai_sentiment.csv
+!data/outputs/eval_metrics.json
+!data/outputs/confusion_matrix.csv
+
+# OS noise
+.DS_Store
