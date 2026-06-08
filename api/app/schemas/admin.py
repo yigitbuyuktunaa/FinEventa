@@ -18,8 +18,8 @@ class AIConfigStatusSchema(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     anthropic_key_present: bool
-    openai_key_present: bool
     primary_model: str
+    failover_model: str
 
 
 class AdminStatusSchema(BaseModel):

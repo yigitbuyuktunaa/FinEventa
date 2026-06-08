@@ -33,7 +33,6 @@ def _make_enricher(mock_anthropic: MagicMock | None = None) -> AIEnricher:
     return AIEnricher(
         anthropic_client=mock_anthropic,
         primary_model=_DEFAULT_TEST_MODEL,
-        openai_client=None,
         prompts_dir=_PROMPTS_DIR,
     )
 
@@ -315,11 +314,10 @@ async def test_extract_raises_value_error_when_extraction_type_unknown() -> None
 
 @pytest.mark.unit
 async def test_extract_raises_missing_api_key_error_when_no_client() -> None:
-    # Arrange -- no Anthropic client and no OpenAI client
+    # Arrange -- no Anthropic client
     enricher = AIEnricher(
         anthropic_client=None,
         primary_model=_DEFAULT_TEST_MODEL,
-        openai_client=None,
         prompts_dir=_PROMPTS_DIR,
     )
 

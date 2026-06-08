@@ -33,15 +33,19 @@ _DEFAULT_TEST_MODEL = "claude-haiku-4-5-20251001"
 _PROMPTS_DIR = Path(__file__).parent.parent.parent / "app" / "prompts"
 
 
+_DEFAULT_FAILOVER_MODEL = "claude-sonnet-4-6"
+
+
 def _make_enricher(
     mock_anthropic: MagicMock | None = None,
     primary_model: str = _DEFAULT_TEST_MODEL,
+    failover_model: str = _DEFAULT_FAILOVER_MODEL,
 ) -> AIEnricher:
     """Return an AIEnricher backed by a mock Anthropic client."""
     return AIEnricher(
         anthropic_client=mock_anthropic,
         primary_model=primary_model,
-        openai_client=None,
+        failover_model=failover_model,
         prompts_dir=_PROMPTS_DIR,
     )
 
@@ -108,27 +112,6 @@ def test_cost_calculation_uses_sonnet_4_6_pricing_when_model_is_sonnet() -> None
     # Assert
     expected_input = (input_tokens / 1_000_000) * SONNET_4_6_INPUT_COST_PER_MTOK
     expected_output = (output_tokens / 1_000_000) * SONNET_4_6_OUTPUT_COST_PER_MTOK
-    expected = round(expected_input + expected_output, 6)
-    assert result == expected
-
-
-@pytest.mark.unit
-def test_cost_calculation_uses_openai_pricing_when_model_is_gpt_4o_mini() -> None:
-    # Arrange
-    from app.utils.costs import (
-        GPT_4O_MINI_INPUT_COST_PER_MTOK,
-        GPT_4O_MINI_OUTPUT_COST_PER_MTOK,
-    )
-
-    input_tokens = 1000
-    output_tokens = 500
-
-    # Act
-    result = calculate_cost_usd(input_tokens, output_tokens, model="gpt-4o-mini")
-
-    # Assert
-    expected_input = (input_tokens / 1_000_000) * GPT_4O_MINI_INPUT_COST_PER_MTOK
-    expected_output = (output_tokens / 1_000_000) * GPT_4O_MINI_OUTPUT_COST_PER_MTOK
     expected = round(expected_input + expected_output, 6)
     assert result == expected
 
@@ -212,12 +195,11 @@ async def test_summarize_passes_content_into_prompt(
 
 
 @pytest.mark.unit
-async def test_summarize_raises_missing_api_key_error_when_both_clients_are_none() -> None:
+async def test_summarize_raises_missing_api_key_error_when_no_anthropic_client() -> None:
     # Arrange
     enricher = AIEnricher(
         anthropic_client=None,
         primary_model=_DEFAULT_TEST_MODEL,
-        openai_client=None,
         prompts_dir=_PROMPTS_DIR,
     )
 
@@ -249,10 +231,10 @@ async def test_summarize_raises_ai_parse_error_when_required_keys_are_missing() 
 
 
 @pytest.mark.unit
-async def test_summarize_raises_ai_upstream_error_when_anthropic_raises_and_no_openai(
+async def test_summarize_raises_ai_upstream_error_when_both_primary_and_failover_fail(
     mock_anthropic: MagicMock,
 ) -> None:
-    # Arrange -- Anthropic raises an API error; no OpenAI fallback configured
+    # Arrange -- every Anthropic call raises a connection error (primary and failover)
     import anthropic as _anthropic
 
     mock_anthropic.messages.create.side_effect = _anthropic.APIConnectionError(request=MagicMock())
@@ -260,6 +242,147 @@ async def test_summarize_raises_ai_upstream_error_when_anthropic_raises_and_no_o
 
     # Act / Assert
     with pytest.raises(AIUpstreamError):
+        await enricher.summarize("Test content")
+
+
+# ---------------------------------------------------------------------------
+# Anthropic-internal failover
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+async def test_failover_primary_success_returns_primary_model() -> None:
+    # Arrange -- primary succeeds; failover should never be called
+    client = _build_anthropic_mock(
+        text='{"summary_tr": "Birincil ozet", "summary_en": "Primary summary"}',
+    )
+    enricher = _make_enricher(client, primary_model=_DEFAULT_TEST_MODEL)
+
+    # Act
+    result = await enricher.summarize("Test content")
+
+    # Assert -- model recorded is primary, Anthropic called once
+    assert result.model == _DEFAULT_TEST_MODEL
+    assert client.messages.create.call_count == 1
+
+
+@pytest.mark.unit
+async def test_failover_called_when_primary_raises_timeout() -> None:
+    # Arrange -- primary times out on all attempts; failover returns a valid response.
+    # TimeoutError is caught and retried inside _call_anthropic_with_retry, so the
+    # primary model is called MAX_RETRIES times before the error propagates to
+    # _call_with_failover which then tries the failover model.
+    import anthropic as _anthropic
+
+    failover_response_text = '{"summary_tr": "Failover ozet", "summary_en": "Failover summary"}'
+
+    failover_text_block = MagicMock(spec=_anthropic.types.TextBlock)
+    failover_text_block.text = failover_response_text
+    failover_response = MagicMock()
+    failover_response.content = [failover_text_block]
+    failover_response.usage = MagicMock(input_tokens=120, output_tokens=60)
+
+    async def side_effect(**kwargs: object) -> object:
+        model = kwargs.get("model", "")
+        if model == _DEFAULT_TEST_MODEL:
+            raise TimeoutError("simulated timeout")
+        # failover model call succeeds
+        return failover_response
+
+    client = MagicMock()
+    client.messages.create = AsyncMock(side_effect=side_effect)
+    enricher = _make_enricher(
+        client,
+        primary_model=_DEFAULT_TEST_MODEL,
+        failover_model=_DEFAULT_FAILOVER_MODEL,
+    )
+
+    # Act
+    result = await enricher.summarize("Test content")
+
+    # Assert -- failover model recorded, cost priced at Sonnet rate
+    assert result.model == _DEFAULT_FAILOVER_MODEL
+    assert result.tokens_input == 120
+    assert result.tokens_output == 60
+    assert result.cost_usd == calculate_cost_usd(120, 60, model=_DEFAULT_FAILOVER_MODEL)
+
+
+@pytest.mark.unit
+async def test_failover_called_when_primary_raises_anthropic_api_error() -> None:
+    # Arrange -- primary raises APIConnectionError (not retried, propagates immediately);
+    # failover returns valid response.
+    # APIConnectionError is a subclass of anthropic.APIError, so _call_with_failover
+    # catches it after _call_anthropic_with_retry re-raises it without retrying
+    # (only TimeoutError/RateLimitError/APIStatusError get the backoff loop).
+    import anthropic as _anthropic
+
+    failover_response_text = '{"summary_tr": "Failover ozet", "summary_en": "Failover summary"}'
+
+    failover_text_block = MagicMock(spec=_anthropic.types.TextBlock)
+    failover_text_block.text = failover_response_text
+    failover_response = MagicMock()
+    failover_response.content = [failover_text_block]
+    failover_response.usage = MagicMock(input_tokens=80, output_tokens=40)
+
+    primary_calls = 0
+
+    async def side_effect(**kwargs: object) -> object:
+        nonlocal primary_calls
+        model = kwargs.get("model", "")
+        if model == _DEFAULT_TEST_MODEL:
+            primary_calls += 1
+            raise _anthropic.APIConnectionError(request=MagicMock())
+        # failover model call succeeds
+        return failover_response
+
+    client = MagicMock()
+    client.messages.create = AsyncMock(side_effect=side_effect)
+    enricher = _make_enricher(
+        client,
+        primary_model=_DEFAULT_TEST_MODEL,
+        failover_model=_DEFAULT_FAILOVER_MODEL,
+    )
+
+    # Act
+    result = await enricher.summarize("Test content")
+
+    # Assert -- result attributed to failover model
+    assert result.model == _DEFAULT_FAILOVER_MODEL
+    assert primary_calls >= 1
+
+
+@pytest.mark.unit
+async def test_failover_raises_ai_upstream_error_when_both_models_fail() -> None:
+    # Arrange -- every call raises regardless of which model is requested
+    import anthropic as _anthropic
+
+    client = MagicMock()
+    client.messages.create = AsyncMock(
+        side_effect=_anthropic.APIConnectionError(request=MagicMock())
+    )
+    enricher = _make_enricher(
+        client,
+        primary_model=_DEFAULT_TEST_MODEL,
+        failover_model=_DEFAULT_FAILOVER_MODEL,
+    )
+
+    # Act / Assert
+    with pytest.raises(AIUpstreamError):
+        await enricher.summarize("Test content")
+
+
+@pytest.mark.unit
+async def test_failover_raises_missing_api_key_error_when_no_anthropic_client() -> None:
+    # Arrange -- no Anthropic client at all
+    enricher = AIEnricher(
+        anthropic_client=None,
+        primary_model=_DEFAULT_TEST_MODEL,
+        failover_model=_DEFAULT_FAILOVER_MODEL,
+        prompts_dir=_PROMPTS_DIR,
+    )
+
+    # Act / Assert
+    with pytest.raises(MissingAPIKeyError, match="ANTHROPIC_API_KEY"):
         await enricher.summarize("Test content")
 
 

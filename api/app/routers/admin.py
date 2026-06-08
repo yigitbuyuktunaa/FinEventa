@@ -72,8 +72,8 @@ async def get_internal_status(
         ),
         ai_config=AIConfigStatusSchema(
             anthropic_key_present=bool(settings.ANTHROPIC_API_KEY),
-            openai_key_present=bool(settings.OPENAI_API_KEY),
             primary_model=settings.AI_PRIMARY_MODEL,
+            failover_model=settings.AI_FAILOVER_MODEL,
         ),
     )
     return Envelope(data=data)

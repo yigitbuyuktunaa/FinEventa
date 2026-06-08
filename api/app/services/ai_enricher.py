@@ -1,4 +1,4 @@
-"""AI enrichment service wrapping Anthropic (primary) and OpenAI (failover).
+"""AI enrichment service wrapping Anthropic with an Anthropic-internal failover.
 
 All public methods are async.  Callers never touch the SDK clients directly;
 every AI call goes through this class so timeout, retry, cost tracking, and
@@ -7,12 +7,17 @@ failover logic live in exactly one place.
 Dependency injection:
     enricher = AIEnricher(
         anthropic_client=AsyncAnthropic(api_key=...),
-        openai_client=AsyncOpenAI(api_key=...),   # optional failover
+        primary_model="claude-haiku-4-5-20251001",
+        failover_model="claude-sonnet-4-6",
     )
 
 When ANTHROPIC_API_KEY is absent, pass anthropic_client=None.  Calling any
 enrichment method will raise MissingAPIKeyError immediately (no silent
 degradation, so the worker can log and skip rather than hang).
+
+Failover is Anthropic-internal: primary model is tried first; on
+TimeoutError or anthropic.APIError the same client retries with the failover
+model.  Cost is priced against whichever model produced the response.
 """
 
 import asyncio
@@ -38,18 +43,7 @@ from app.schemas.extractions import (
 from app.utils.costs import calculate_cost_usd
 from app.utils.logging import get_logger
 
-# Try to import AsyncOpenAI; it is an optional failover path.
-try:
-    from openai import AsyncOpenAI
-except ImportError:  # pragma: no cover
-    AsyncOpenAI = None  # type: ignore[assignment,misc]
-
 logger = get_logger(__name__)
-
-# OpenAI failover model is a separate config concern; the Anthropic primary
-# model is passed in through the constructor so callers can swap models via
-# settings without touching this file.
-OPENAI_FAILOVER_MODEL: str = "gpt-4o-mini"
 
 # Source-to-prompt routing introduced in PR-5.
 # Maps the source field (from kap_notifications.source) to a prompt file stem.
@@ -168,22 +162,26 @@ class AIExtractionResult:
 
 
 class AIEnricher:
-    """Thin wrapper around Anthropic (primary) and OpenAI (failover) SDKs.
+    """Thin wrapper around the Anthropic SDK with Anthropic-internal failover.
 
     Handles timeout, exponential-backoff retry, JSON parsing, and cost tracking
     for every AI call.  Never call the SDK clients directly from outside this class.
+
+    Failover: primary_model is tried first; on TimeoutError or anthropic.APIError
+    the call is retried using failover_model (a second Anthropic model).  Cost is
+    priced against whichever model produced the response.
     """
 
     def __init__(
         self,
         anthropic_client: AsyncAnthropic | None,
         primary_model: str,
-        openai_client: "AsyncOpenAI | None" = None,
+        failover_model: str = "claude-sonnet-4-6",
         prompts_dir: Path | None = None,
     ) -> None:
         self._anthropic = anthropic_client
-        self._openai = openai_client
         self._primary_model = primary_model
+        self._failover_model = failover_model
         self._prompts_dir = prompts_dir if prompts_dir is not None else _PROMPTS_DEFAULT_DIR
 
     # ------------------------------------------------------------------
@@ -209,9 +207,9 @@ class AIEnricher:
             AISummaryResult with summary_tr, summary_en, token counts, cost.
 
         Raises:
-            MissingAPIKeyError: When both Anthropic and OpenAI clients are absent.
+            MissingAPIKeyError: When the Anthropic client is absent.
             AIParseError:       When the response JSON is malformed or missing keys.
-            AIUpstreamError:    When all retries are exhausted.
+            AIUpstreamError:    When all retries on primary and failover are exhausted.
         """
         prompt = self._load_prompt(f"summarize_{prompt_version}.txt")
         user_message = prompt.replace("{content}", content)
@@ -548,56 +546,61 @@ class AIEnricher:
         max_tokens: int,
         call_label: str,
     ) -> tuple[dict[str, Any], str]:
-        """Attempt Anthropic with retries; fall back to OpenAI on timeout/error.
+        """Attempt primary Anthropic model; fall back to failover Anthropic model on error.
 
         Returns:
             Tuple of (raw_result_dict, model_name_used).
             raw_result_dict always contains "text", "tokens_input", "tokens_output".
 
         Raises:
-            MissingAPIKeyError: When no client is available.
-            AIUpstreamError:    When all retries on all providers fail.
+            MissingAPIKeyError: When the Anthropic client is not configured.
+            AIUpstreamError:    When both primary and failover exhausted all retries.
         """
-        if self._anthropic is None and self._openai is None:
-            raise MissingAPIKeyError(
-                "No AI provider client available. "
-                "Set ANTHROPIC_API_KEY (or OPENAI_API_KEY for failover)."
+        if self._anthropic is None:
+            raise MissingAPIKeyError("Set ANTHROPIC_API_KEY.")
+
+        try:
+            result = await self._call_anthropic_with_retry(
+                user_message=user_message,
+                max_tokens=max_tokens,
+                call_label=call_label,
+                model=self._primary_model,
+            )
+            return result, self._primary_model
+        except (TimeoutError, anthropic.APIError) as exc:
+            logger.warning(
+                "ai_primary_failed_falling_over",
+                call_label=call_label,
+                primary_model=self._primary_model,
+                failover_model=self._failover_model,
+                error=str(exc),
             )
 
-        if self._anthropic is not None:
-            try:
-                result = await self._call_anthropic_with_retry(
-                    user_message=user_message,
-                    max_tokens=max_tokens,
-                    call_label=call_label,
-                )
-                return result, self._primary_model
-            except (TimeoutError, anthropic.APIError) as exc:
-                logger.warning(
-                    "ai_anthropic_failed_falling_over_to_openai",
-                    call_label=call_label,
-                    error=str(exc),
-                )
-                if self._openai is None:
-                    raise AIUpstreamError(
-                        f"Anthropic failed and no OpenAI failover is configured: {exc}"
-                    ) from exc
-
-        # OpenAI failover path
-        result = await self._call_openai_with_retry(
-            user_message=user_message,
-            max_tokens=max_tokens,
-            call_label=call_label,
-        )
-        return result, OPENAI_FAILOVER_MODEL
+        try:
+            result = await self._call_anthropic_with_retry(
+                user_message=user_message,
+                max_tokens=max_tokens,
+                call_label=call_label,
+                model=self._failover_model,
+            )
+            return result, self._failover_model
+        except (TimeoutError, anthropic.APIError) as exc:
+            raise AIUpstreamError(
+                f"Both primary ({self._primary_model}) and failover ({self._failover_model}) "
+                f"exhausted all retries for '{call_label}': {exc}"
+            ) from exc
 
     async def _call_anthropic_with_retry(
         self,
         user_message: str,
         max_tokens: int,
         call_label: str,
+        model: str,
     ) -> dict[str, Any]:
         """Call Anthropic Messages API with exponential backoff retry.
+
+        Args:
+            model: Anthropic model identifier to use for this call.
 
         Raises:
             asyncio.TimeoutError: When the call times out after all retries.
@@ -611,7 +614,7 @@ class AIEnricher:
             try:
                 response = await asyncio.wait_for(
                     self._anthropic.messages.create(
-                        model=self._primary_model,
+                        model=model,
                         max_tokens=max_tokens,
                         messages=[{"role": "user", "content": user_message}],
                     ),
@@ -630,6 +633,7 @@ class AIEnricher:
                 logger.warning(
                     "ai_anthropic_timeout",
                     call_label=call_label,
+                    model=model,
                     attempt=attempt + 1,
                     max_retries=MAX_RETRIES,
                 )
@@ -639,6 +643,7 @@ class AIEnricher:
                 logger.warning(
                     "ai_anthropic_rate_limited",
                     call_label=call_label,
+                    model=model,
                     attempt=attempt + 1,
                     retry_in_seconds=delay,
                 )
@@ -650,6 +655,7 @@ class AIEnricher:
                     logger.warning(
                         "ai_anthropic_server_error",
                         call_label=call_label,
+                        model=model,
                         attempt=attempt + 1,
                         status_code=exc.status_code,
                         retry_in_seconds=delay,
@@ -662,96 +668,6 @@ class AIEnricher:
                 await asyncio.sleep(delay)
 
         raise last_exc
-
-    async def _call_openai_with_retry(
-        self,
-        user_message: str,
-        max_tokens: int,
-        call_label: str,
-    ) -> dict[str, Any]:
-        """Call OpenAI Chat Completions API with exponential backoff retry.
-
-        Uses the same timeout and retry policy as the Anthropic path.
-
-        Raises:
-            MissingAPIKeyError: When openai_client is None.
-            AIUpstreamError:    When all retries are exhausted.
-        """
-        if self._openai is None:
-            raise MissingAPIKeyError(
-                "OpenAI failover client is not configured. Set OPENAI_API_KEY."
-            )
-
-        # Import here to avoid hard dependency when OpenAI SDK is absent.
-        import openai as _openai_module
-
-        last_exc: Exception = RuntimeError("unreachable")
-        for attempt in range(MAX_RETRIES):
-            try:
-                response = await asyncio.wait_for(
-                    self._openai.chat.completions.create(
-                        model=OPENAI_FAILOVER_MODEL,
-                        max_tokens=max_tokens,
-                        messages=[
-                            {
-                                "role": "system",
-                                "content": (
-                                    "You are a financial assistant for Turkish capital markets. "
-                                    "Follow the instructions and output raw JSON only."
-                                ),
-                            },
-                            {"role": "user", "content": user_message},
-                        ],
-                        response_format={"type": "json_object"},
-                    ),
-                    timeout=AI_TIMEOUT_SECONDS,
-                )
-                choice = response.choices[0]
-                text = choice.message.content or ""
-                usage = response.usage
-                tokens_in = usage.prompt_tokens if usage else 0
-                tokens_out = usage.completion_tokens if usage else 0
-                return {
-                    "text": text,
-                    "tokens_input": tokens_in,
-                    "tokens_output": tokens_out,
-                }
-            except TimeoutError as exc:
-                last_exc = exc
-                logger.warning(
-                    "ai_openai_timeout",
-                    call_label=call_label,
-                    attempt=attempt + 1,
-                )
-            except _openai_module.RateLimitError as exc:
-                last_exc = exc
-                delay = RETRY_BASE_DELAY_SECONDS * (2**attempt)
-                logger.warning(
-                    "ai_openai_rate_limited",
-                    call_label=call_label,
-                    attempt=attempt + 1,
-                    retry_in_seconds=delay,
-                )
-            except _openai_module.APIStatusError as exc:
-                if exc.status_code >= 500:
-                    last_exc = exc
-                    delay = RETRY_BASE_DELAY_SECONDS * (2**attempt)
-                    logger.warning(
-                        "ai_openai_server_error",
-                        call_label=call_label,
-                        attempt=attempt + 1,
-                        status_code=exc.status_code,
-                    )
-                else:
-                    raise
-
-            if attempt < MAX_RETRIES - 1:
-                delay = RETRY_BASE_DELAY_SECONDS * (2**attempt)
-                await asyncio.sleep(delay)
-
-        raise AIUpstreamError(
-            f"OpenAI failover exhausted {MAX_RETRIES} retries for '{call_label}': {last_exc}"
-        )
 
     @staticmethod
     def _parse_json(
@@ -861,13 +777,6 @@ def build_anthropic_client(api_key: str | None) -> AsyncAnthropic | None:
     return AsyncAnthropic(api_key=api_key)
 
 
-def build_openai_client(api_key: str | None) -> "AsyncOpenAI | None":
-    """Return an AsyncOpenAI instance if api_key is set, else None."""
-    if not api_key or AsyncOpenAI is None:
-        return None
-    return AsyncOpenAI(api_key=api_key)
-
-
 def build_enricher_from_settings() -> AIEnricher:
     """Construct an AIEnricher from the current application settings.
 
@@ -880,7 +789,7 @@ def build_enricher_from_settings() -> AIEnricher:
     return AIEnricher(
         anthropic_client=build_anthropic_client(settings.ANTHROPIC_API_KEY),
         primary_model=settings.AI_PRIMARY_MODEL,
-        openai_client=build_openai_client(settings.OPENAI_API_KEY),
+        failover_model=settings.AI_FAILOVER_MODEL,
     )
 
 
