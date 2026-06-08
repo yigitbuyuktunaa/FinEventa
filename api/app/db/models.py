@@ -10,11 +10,12 @@ Sprint 3 scope: SecCompany.
 Refer to README.md Section 6 (Veri Modeli) for the canonical DDL.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -152,6 +153,13 @@ class KapNotification(Base):
 
     enrichment: Mapped["KapEnrichment | None"] = relationship(
         "KapEnrichment",
+        back_populates="notification",
+        uselist=False,
+        lazy="noload",
+        cascade="all, delete-orphan",
+    )
+    reaction: Mapped["FilingReaction | None"] = relationship(
+        "FilingReaction",
         back_populates="notification",
         uselist=False,
         lazy="noload",
@@ -441,4 +449,81 @@ class ApiUsage(Base):
         Index("idx_api_usage_called", "called_at"),
         # Per-key error rate: error-rate dashboards.
         Index("idx_api_usage_key_status", "api_key_id", "status_code"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5-6a: Filing market reactions
+# ---------------------------------------------------------------------------
+
+
+# Valid reaction status values -- must match the DB CHECK constraint.
+REACTION_STATUSES = frozenset({"pending", "computed", "unavailable"})
+
+
+class FilingReaction(Base):
+    """Precomputed short-term market reaction for a single filing.
+
+    Stores the realized [0,+1] abnormal return (close[t-1] -> close[t+1],
+    market-adjusted) for each filing so future endpoints can serve historical
+    base rates without live price fetching.
+
+    status lifecycle:
+      pending     -- inserted at creation; the price-fetch worker has not run yet.
+      computed    -- abnormal_return_0_1 and abnormal_return_0_0 are populated.
+      unavailable -- price data could not be obtained; see unavailable_reason.
+
+    The PK is notification_id (one reaction row per filing), mirroring the
+    KapEnrichment one-to-one pattern.
+    """
+
+    __tablename__ = "filing_reactions"
+
+    notification_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("kap_notifications.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # "pending" | "computed" | "unavailable"
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        server_default="pending",
+    )
+    # Calendar date of the filing event (published_at date in exchange TZ).
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The trading day immediately before event_date (close[t-1] anchor).
+    prev_trading_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # The first trading day after event_date (close[t+1] for the [0,+1] window).
+    next_trading_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Benchmark ticker used for market adjustment (e.g. "SPY").
+    benchmark: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # [0,+1] window: close[t-1] -> close[t+1], market-adjusted.
+    abnormal_return_0_1: Mapped[float | None] = mapped_column(Numeric(12, 6), nullable=True)
+    # [0,0] window: close[t-1] -> close[t], event-day-only (robustness check).
+    abnormal_return_0_0: Mapped[float | None] = mapped_column(Numeric(12, 6), nullable=True)
+    # Human-readable reason when status='unavailable'.
+    unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when status transitions to 'computed' or 'unavailable'.
+    computed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    notification: Mapped["KapNotification"] = relationship(
+        "KapNotification",
+        back_populates="reaction",
+        lazy="noload",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'computed', 'unavailable')",
+            name="ck_filing_reactions_status",
+        ),
+        # Partial index: the price-fetch worker scans for pending rows.
+        Index(
+            "ix_filing_reactions_pending",
+            "notification_id",
+            postgresql_where="status = 'pending'",
+        ),
+        # Plain status index: cohort aggregation joins on status='computed'.
+        Index("ix_filing_reactions_status", "status"),
     )
