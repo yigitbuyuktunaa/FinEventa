@@ -1,0 +1,51 @@
+notification_id,status,extraction_type,fields,confidence_score
+1,computed,dividend,"{""amount_per_share"": 0.24, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-02-09"", ""payment_date"": ""2024-02-15"", ""gross_or_net"": ""gross""}",0.95
+2,computed,dividend,"{""amount_per_share"": 0.75, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-02-15"", ""payment_date"": ""2024-03-14"", ""gross_or_net"": ""gross""}",0.97
+3,computed,dividend,"{""amount_per_share"": 0.25, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-05-10"", ""payment_date"": ""2024-05-16"", ""gross_or_net"": ""gross""}",0.96
+4,computed,dividend,"{""amount_per_share"": 0.75, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-05-16"", ""payment_date"": ""2024-06-13"", ""gross_or_net"": ""gross""}",0.98
+5,computed,dividend,"{""amount_per_share"": 0.25, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-08-09"", ""payment_date"": ""2024-08-15"", ""gross_or_net"": ""gross""}",0.94
+6,computed,dividend,"{""amount_per_share"": 0.75, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-08-14"", ""payment_date"": ""2024-09-12"", ""gross_or_net"": ""gross""}",0.97
+7,computed,dividend,"{""amount_per_share"": 1.19, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-02-20"", ""payment_date"": ""2024-03-05"", ""gross_or_net"": ""gross""}",0.96
+8,computed,dividend,"{""amount_per_share"": 1.19, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-05-21"", ""payment_date"": ""2024-06-04"", ""gross_or_net"": ""gross""}",0.95
+9,computed,dividend,"{""amount_per_share"": 0.485, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-03-14"", ""payment_date"": ""2024-04-01"", ""gross_or_net"": ""gross""}",0.97
+10,computed,dividend,"{""amount_per_share"": 0.485, ""currency"": ""USD"", ""dividend_kind"": ""cash"", ""ex_date"": ""2024-06-13"", ""payment_date"": ""2024-07-01"", ""gross_or_net"": ""gross""}",0.96
+11,computed,buyback,"{""program_amount"": 90000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""Open-ended""}",0.92
+12,computed,buyback,"{""program_amount"": 60000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""through June 2025""}",0.91
+13,computed,buyback,"{""program_amount"": 70000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""Open-ended""}",0.90
+14,computed,buyback,"{""program_amount"": 50000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""through 2024""}",0.93
+15,computed,buyback,"{""program_amount"": 25000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""Open-ended""}",0.89
+16,computed,buyback,"{""program_amount"": 10000000000.0, ""currency"": ""USD"", ""max_shares"": null, ""price_ceiling"": null, ""duration_note"": ""12 months""}",0.88
+17,computed,capital_increase,"{""amount"": 3500000000.0, ""currency"": ""USD"", ""rights_ratio"": null, ""new_shares"": 345000000, ""kind"": ""paid""}",0.87
+18,computed,capital_increase,"{""amount"": 1500000000.0, ""currency"": ""USD"", ""rights_ratio"": null, ""new_shares"": 500000000, ""kind"": ""paid""}",0.85
+19,computed,capital_increase,"{""amount"": 1000000000.0, ""currency"": ""USD"", ""rights_ratio"": null, ""new_shares"": 400000000, ""kind"": ""paid""}",0.83
+20,computed,capital_increase,"{""amount"": 750000000.0, ""currency"": ""USD"", ""rights_ratio"": null, ""new_shares"": 300000000, ""kind"": ""paid""}",0.82
+21,computed,m_and_a,"{""deal_value"": 68700000000.0, ""currency"": ""USD"", ""target"": ""Activision Blizzard"", ""acquirer"": ""Microsoft"", ""consideration"": ""cash"", ""premium_pct"": 45.3}",0.98
+22,computed,m_and_a,"{""deal_value"": null, ""currency"": null, ""target"": ""iTwin"", ""acquirer"": ""Google"", ""consideration"": ""cash"", ""premium_pct"": null}",0.79
+23,computed,m_and_a,"{""deal_value"": null, ""currency"": null, ""target"": ""DarwinAI"", ""acquirer"": ""Apple"", ""consideration"": ""cash"", ""premium_pct"": null}",0.75
+24,computed,m_and_a,"{""deal_value"": null, ""currency"": null, ""target"": ""FreeForm"", ""acquirer"": ""Meta"", ""consideration"": ""cash"", ""premium_pct"": null}",0.72
+25,computed,m_and_a,"{""deal_value"": 4000000000.0, ""currency"": ""USD"", ""target"": ""Covariant"", ""acquirer"": ""Amazon"", ""consideration"": ""mixed"", ""premium_pct"": null}",0.81
+26,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 90753000000.0, ""net_income"": 23636000000.0, ""eps"": 1.53, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.96
+27,computed,financial_result,"{""period"": ""Q2 2024"", ""revenue"": 85777000000.0, ""net_income"": 21448000000.0, ""eps"": 1.40, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""inline""}",0.95
+28,computed,financial_result,"{""period"": ""Q3 2024"", ""revenue"": 94930000000.0, ""net_income"": 14736000000.0, ""eps"": 0.97, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.94
+29,computed,financial_result,"{""period"": ""Q2 2024"", ""revenue"": 61858000000.0, ""net_income"": 21939000000.0, ""eps"": 2.94, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.97
+30,computed,financial_result,"{""period"": ""Q3 2024"", ""revenue"": 61858000000.0, ""net_income"": 21939000000.0, ""eps"": 2.94, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.96
+31,computed,financial_result,"{""period"": ""Q4 2024"", ""revenue"": 64727000000.0, ""net_income"": 24672000000.0, ""eps"": 3.31, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.97
+32,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 86310000000.0, ""net_income"": 20402000000.0, ""eps"": 1.64, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.95
+33,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 80539000000.0, ""net_income"": 23662000000.0, ""eps"": 1.89, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.96
+34,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 40111000000.0, ""net_income"": 14017000000.0, ""eps"": 5.33, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.97
+35,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 36455000000.0, ""net_income"": 12369000000.0, ""eps"": 4.71, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.96
+36,not_applicable,,,
+37,not_applicable,,,
+38,not_applicable,,,
+39,not_applicable,,,
+40,not_applicable,,,
+41,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 22103000000.0, ""net_income"": 12285000000.0, ""eps"": 4.93, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.98
+42,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 26044000000.0, ""net_income"": 14881000000.0, ""eps"": 5.98, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.97
+43,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 21400000000.0, ""net_income"": 4100000000.0, ""eps"": 1.70, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""inline""}",0.93
+44,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 21383000000.0, ""net_income"": 5349000000.0, ""eps"": 2.20, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""inline""}",0.94
+45,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 10845000000.0, ""net_income"": 2019000000.0, ""eps"": 0.49, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""inline""}",0.91
+46,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 11301000000.0, ""net_income"": 3176000000.0, ""eps"": 0.74, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.92
+47,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 169961000000.0, ""net_income"": 10624000000.0, ""eps"": 1.00, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.95
+48,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 143313000000.0, ""net_income"": 10431000000.0, ""eps"": 0.98, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.94
+49,computed,financial_result,"{""period"": ""Q4 2023"", ""revenue"": 25167000000.0, ""net_income"": 7928000000.0, ""eps"": 2.27, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""up""}",0.90
+50,computed,financial_result,"{""period"": ""Q1 2024"", ""revenue"": 21301000000.0, ""net_income"": 1129000000.0, ""eps"": 0.45, ""currency"": ""USD"", ""guidance_note"": null, ""guidance_direction"": ""down""}",0.89
