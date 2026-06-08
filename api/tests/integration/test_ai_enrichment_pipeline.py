@@ -296,7 +296,7 @@ def _build_mock_enricher_for_source(
     The captured source is stored on .last_called_source so the test can assert
     that the worker forwarded the notification.source value correctly.
     """
-    from app.services.ai_enricher import AIEnrichmentResult
+    from app.services.ai_enricher import AIEnrichmentResult, AIExtractionResult
 
     _valid_result = AIEnrichmentResult(
         summary_tr="Test ozeti on birden fazla karakter.",
@@ -322,6 +322,24 @@ def _build_mock_enricher_for_source(
         ) -> object:
             _CapturingEnricher.last_called_source = source
             return _valid_result
+
+        async def extract(  # type: ignore[return]
+            self, content: str, *, extraction_type: str, prompt_version: str | None = None
+        ) -> object:
+            # The worker calls extract() for extractable categories/subtypes.
+            return AIExtractionResult(
+                extraction_type=extraction_type,
+                fields={},
+                evidence={},
+                confidence=0.9,
+                schema_version="v1",
+                tokens_input=80,
+                tokens_output=40,
+                latency_ms=150,
+                cost_usd=0.0003,
+                model="claude-haiku-4-5-20251001",
+                prompt_version=f"{extraction_type}_v1",
+            )
 
     return _CapturingEnricher()
 

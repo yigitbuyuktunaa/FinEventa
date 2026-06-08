@@ -14,18 +14,23 @@ Usage:
 """
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import Settings, get_settings
 from app.db.models import KapNotification
+from app.db.repositories.extractions import FilingExtractionRepository
 from app.db.repositories.kap import KapEnrichmentRepository, KapNotificationRepository
 from app.db.session import AsyncSessionFactory
 from app.exceptions import MissingAPIKeyError
-from app.services.ai_enricher import build_enricher_from_settings
+from app.schemas.extractions import select_extraction_type
+from app.services.ai_enricher import AIEnricher, build_enricher_from_settings
 from app.utils.logging import get_logger
 from app.workers.celery_app import celery_app
 
@@ -345,6 +350,22 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
         await notification_repo.mark_enrichment_status(notification_id, "done")
         await session.commit()
 
+        # --- Extraction step (additive, best-effort) -----------------------
+        # Runs AFTER enrichment is committed. A failure here must never revert
+        # the already-successful enrichment; see _maybe_extract docstring.
+        # Pass category/event_subtype as plain values from the result dataclass,
+        # not the committed ORM row (its attributes are expired post-commit and
+        # accessing them would trigger an unexpected lazy load).
+        settings = get_settings()
+        await _maybe_extract(
+            session,
+            notification,
+            enrichment.category,
+            enrichment.event_subtype,
+            enricher,
+            settings,
+        )
+
         duration_ms = int(time.monotonic() * 1000) - start_ms
         logger.info(
             "ai_worker_enrichment_completed",
@@ -360,3 +381,134 @@ async def _enrich_async(task: Any, notification_id: int) -> dict[str, Any]:
             "status": "done",
             "cost_usd": enrichment.cost_usd,
         }
+
+
+async def _maybe_extract(
+    session: AsyncSession,
+    notification: KapNotification,
+    category: str | None,
+    event_subtype: str | None,
+    enricher: AIEnricher,
+    settings: Settings,
+) -> None:
+    """Attempt to extract typed facts from the filing and persist the result.
+
+    This helper is intentionally best-effort: the enrichment row is already
+    committed before this function is called, so any failure here is wrapped
+    in a broad try/except.  On failure, the extraction row is written with
+    status="unavailable" and the session is restored to a clean state before
+    that write so the error cannot cascade back to the enrichment commit.
+
+    Idempotency: if a filing_extractions row already exists for this
+    notification (e.g. from a previous partial run), the function returns
+    without making any AI call.
+
+    Flow:
+      1. Skip if EXTRACTION_ENABLED is False.
+      2. Idempotency check.
+      3. Gate: resolve extraction_type; write not_applicable if None.
+      4. AI call + upsert computed.
+      5. On any exception: rollback, upsert unavailable.
+    """
+    try:
+        if not settings.EXTRACTION_ENABLED:
+            logger.info(
+                "ai_extract_skipped",
+                notification_id=notification.id,
+                reason="extraction_disabled",
+            )
+            return
+
+        extraction_repo = FilingExtractionRepository(session)
+
+        # Idempotency guard: skip if a row already exists.
+        existing = await extraction_repo.get_by_notification_id(notification.id)
+        if existing is not None:
+            logger.info(
+                "ai_extract_skipped",
+                notification_id=notification.id,
+                reason="already_extracted",
+            )
+            return
+
+        extraction_type = select_extraction_type(category, event_subtype)
+
+        now_utc = datetime.now(UTC)
+
+        if extraction_type is None:
+            # Filing type does not yield structured facts; record without AI call.
+            await extraction_repo.upsert(
+                notification_id=notification.id,
+                status="not_applicable",
+                computed_at=now_utc,
+            )
+            await session.commit()
+            logger.info(
+                "ai_extract_skipped",
+                notification_id=notification.id,
+                reason="not_applicable",
+                category=category,
+                event_subtype=event_subtype,
+            )
+            return
+
+        input_text: str = (notification.content or notification.subject or "").strip()
+        result = await enricher.extract(input_text, extraction_type=extraction_type)
+
+        # Truncate each evidence value to the configured limit.
+        max_chars = settings.EXTRACTION_EVIDENCE_MAX_CHARS
+        # Cast to dict[str, object] to satisfy the upsert signature (invariant dict).
+        truncated_evidence: dict[str, object] = {
+            k: v[:max_chars] for k, v in result.evidence.items()
+        }
+
+        await extraction_repo.upsert(
+            notification_id=notification.id,
+            status="computed",
+            extraction_type=result.extraction_type,
+            fields=result.fields,
+            evidence=truncated_evidence,
+            schema_version=result.schema_version,
+            confidence_score=result.confidence,
+            ai_model=result.model,
+            ai_cost_usd=result.cost_usd,
+            prompt_version=result.prompt_version,
+            input_tokens=result.tokens_input,
+            output_tokens=result.tokens_output,
+            latency_ms=result.latency_ms,
+            computed_at=now_utc,
+        )
+        await session.commit()
+
+    except Exception as exc:
+        # Roll back any partial extraction state so the session is clean.
+        with contextlib.suppress(Exception):
+            await session.rollback()
+
+        unavailable_reason = type(exc).__name__
+        logger.warning(
+            "ai_extract_failed",
+            notification_id=notification.id,
+            error=str(exc),
+            reason=unavailable_reason,
+            exc_info=True,
+        )
+
+        # Write an unavailable row so the backfill can skip this notification
+        # until the issue is resolved.
+        try:
+            extraction_repo = FilingExtractionRepository(session)
+            await extraction_repo.upsert(
+                notification_id=notification.id,
+                status="unavailable",
+                unavailable_reason=unavailable_reason,
+                computed_at=datetime.now(UTC),
+            )
+            await session.commit()
+        except Exception as write_exc:
+            logger.error(
+                "ai_extract_unavailable_write_failed",
+                notification_id=notification.id,
+                error=str(write_exc),
+                exc_info=True,
+            )

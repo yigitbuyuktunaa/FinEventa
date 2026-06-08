@@ -284,6 +284,26 @@ class Settings(BaseSettings):
         return self
 
     # ------------------------------------------------------------------
+    # AI extraction (Sprint 5-5b)
+    # ------------------------------------------------------------------
+    EXTRACTION_ENABLED: bool = Field(
+        default=True,
+        description=(
+            "When False, the AI extraction worker skips all extraction logic and writes "
+            "no filing_extractions row. Filings remain eligible for a later backfill once "
+            "re-enabled. Set EXTRACTION_ENABLED=0 to pause extraction without losing data."
+        ),
+    )
+    EXTRACTION_EVIDENCE_MAX_CHARS: int = Field(
+        default=240,
+        gt=0,
+        description=(
+            "Maximum characters kept for each evidence snippet before persisting to DB. "
+            "Longer verbatim quotes are truncated to this length to bound storage cost."
+        ),
+    )
+
+    # ------------------------------------------------------------------
     # Filing market-reaction computation (Sprint 5-6b)
     # ------------------------------------------------------------------
     REACTION_BENCHMARK: str = Field(
