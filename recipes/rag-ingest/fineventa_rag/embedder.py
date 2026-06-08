@@ -1,16 +1,19 @@
-"""Embedder abstraction and OpenAI implementation.
+"""Embedder abstraction and local sentence-transformers implementation.
 
 The Embedder Protocol lets tests inject a fake without touching the network.
-OpenAIEmbedder wraps the OpenAI embeddings API; it imports openai lazily so
-the package import itself does not fail when the key is absent.
+LocalEmbedder wraps a sentence-transformers model; it lazy-imports the library
+so that the module can be loaded even when sentence-transformers is not installed
+(tests inject a fake instead).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
-if TYPE_CHECKING:
-    pass
+_MISSING_SENTENCE_TRANSFORMERS_MSG = (
+    "sentence-transformers is required for local embeddings. "
+    "Install with: pip install 'fineventa-rag[embeddings]'"
+)
 
 
 @runtime_checkable
@@ -22,26 +25,28 @@ class Embedder(Protocol):
         ...
 
 
-class OpenAIEmbedder:
-    """Embedder backed by the OpenAI embeddings API.
+class LocalEmbedder:
+    """Embedder backed by a local sentence-transformers model.
 
-    The openai package is imported inside __init__ so that importing this
-    module at the top level does not require openai to be installed or
-    an API key to be present.
+    The sentence_transformers package is imported inside __init__ so that
+    importing this module at the top level does not require the library to be
+    installed. When it is absent, a clear installation error is raised.
     """
 
-    def __init__(self, api_key: str, model: str = "text-embedding-3-small") -> None:
-        import openai  # noqa: PLC0415 -- lazy import is intentional
+    def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
+        try:
+            from sentence_transformers import SentenceTransformer  # noqa: PLC0415
+        except ImportError as exc:
+            raise ImportError(_MISSING_SENTENCE_TRANSFORMERS_MSG) from exc
 
-        self._model = model
-        self._client = openai.OpenAI(api_key=api_key)
+        self._model_name = model_name
+        self._model = SentenceTransformer(model_name)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """Embed texts in a single batched request and return vectors in order."""
+        """Embed texts using the local model and return plain Python float vectors."""
         if not texts:
             return []
-        response = self._client.embeddings.create(model=self._model, input=texts)
-        # The API guarantees the same order as input, but the response carries
-        # an index field; sort by it to be safe.
-        items = sorted(response.data, key=lambda d: d.index)
-        return [item.embedding for item in items]
+        result = self._model.encode(texts, show_progress_bar=False)
+        # Convert numpy arrays to plain Python floats so Chroma never receives
+        # numpy types, which can cause serialisation errors.
+        return [list(map(float, vec)) for vec in result]

@@ -19,17 +19,22 @@ came from.
 
 `fineventa-rag-ingest` calls `GET /v1/filings/latest` via the SDK, picks the
 best available text for each filing (English summary, Turkish summary, or
-subject line, in that order), embeds the text with OpenAI
-`text-embedding-3-small`, and upserts the resulting vectors into a local
-persistent Chroma collection. The operation is idempotent: re-running it
-updates existing records rather than duplicating them.
+subject line, in that order), embeds the text with a **local**
+`sentence-transformers` model (`all-MiniLM-L6-v2` by default), and upserts the
+resulting vectors into a local persistent Chroma collection. The operation is
+idempotent: re-running it updates existing records rather than duplicating them.
+
+Embeddings run entirely offline after the first run. The model is downloaded
+once from the Hugging Face Hub and cached locally. No API key or network
+connection is required for the ingest step.
 
 **Step 2 -- ask**
 
-`fineventa-rag-ask` embeds your question with the same model, queries the Chroma
-collection for the nearest N filing documents (optionally filtered by ticker),
-feeds those documents into a grounded prompt, and asks `gpt-4o-mini` to answer
-using ONLY those excerpts. The answer includes cited filing IDs.
+`fineventa-rag-ask` embeds your question with the same local model, queries the
+Chroma collection for the nearest N filing documents (optionally filtered by
+ticker), feeds those documents into a grounded prompt, and asks
+`claude-haiku-4-5-20251001` to answer using ONLY those excerpts. The answer
+includes cited filing IDs. Only this step calls an external API (Anthropic).
 
 ---
 
@@ -38,7 +43,9 @@ using ONLY those excerpts. The answer includes cited filing IDs.
 1. A running FinEventa instance and an API key.
 2. Python 3.12 or later.
 3. The FinEventa SDK (lives in `../../sdk` relative to this recipe).
-4. An OpenAI API key with access to `text-embedding-3-small` and `gpt-4o-mini`.
+4. An Anthropic API key (for the answer step only).
+5. `sentence-transformers` installed via the `[embeddings]` extra (for ingest
+   and the embed step of ask).
 
 ---
 
@@ -50,15 +57,16 @@ cd recipes/rag-ingest
 # 1. Install the SDK from its local path.
 pip install -e ../../sdk
 
-# 2. Install this recipe with dev tools.
-pip install -e ".[dev]"
+# 2. Install this recipe with dev tools and the embeddings extra.
+pip install -e ".[dev,embeddings]"
 
 # 3. Export required environment variables.
 export FINEVENTA_BASE_URL=http://localhost:8000
 export FINEVENTA_API_KEY=bdt_live_...
-export OPENAI_API_KEY=sk-...
+export ANTHROPIC_API_KEY=sk-ant-...
 
 # 4. Ingest the latest 200 filings.
+#    The sentence-transformers model is downloaded on the first run (~80 MB).
 fineventa-rag-ingest --limit 200
 
 # 5. Ask a question.
@@ -76,10 +84,10 @@ fineventa-rag-ask "Recent dividend announcements?" --ticker AKBNK
 |---|---|---|---|
 | `FINEVENTA_BASE_URL` | Yes | - | Base URL of your FinEventa instance |
 | `FINEVENTA_API_KEY` | Yes | - | API key from your FinEventa instance |
-| `OPENAI_API_KEY` | Yes | - | OpenAI API key for embeddings and chat |
+| `ANTHROPIC_API_KEY` | Yes | - | Anthropic API key for the answer step |
 | `CHROMA_PATH` | No | `./chroma_db` | Local directory for the Chroma persistent store |
-| `EMBEDDING_MODEL` | No | `text-embedding-3-small` | OpenAI embedding model |
-| `CHAT_MODEL` | No | `gpt-4o-mini` | OpenAI chat model for the answer step |
+| `EMBEDDING_MODEL` | No | `all-MiniLM-L6-v2` | sentence-transformers model name |
+| `CHAT_MODEL` | No | `claude-haiku-4-5-20251001` | Anthropic chat model for the answer step |
 | `COLLECTION_NAME` | No | `filings` | Chroma collection name |
 
 If a required variable is missing the command exits with a clear message naming
@@ -89,11 +97,10 @@ the missing variable. Secret values are never printed.
 
 ## Cost note
 
-Both the ingest step (embeddings) and the ask step (chat completion) call the
-OpenAI API and incur cost. `text-embedding-3-small` is inexpensive; embedding
-200 filings typically costs a fraction of a cent. `gpt-4o-mini` is the most
-cost-effective OpenAI chat model. Set `--limit` to a reasonable number during
-initial testing.
+Only the **ask step** (chat completion) calls an external API and incurs cost.
+Ingest and question embedding run locally with no API calls. `claude-haiku-4-5`
+is the most cost-effective Anthropic model. Set `--limit` to a reasonable number
+during initial testing.
 
 ---
 
@@ -115,17 +122,18 @@ Sources: 1042, 1039
 ## Pluggable embedder
 
 The `Embedder` interface is a simple Protocol. You can swap the default
-OpenAI implementation by passing any object that satisfies
+local implementation by passing any object that satisfies
 `embed(texts: list[str]) -> list[list[float]]` to `ingest()` or `ask()`.
-This is also how the tests run entirely offline without an API key.
+This is also how the tests run entirely offline without sentence-transformers
+or torch installed.
 
 ---
 
 ## Running tests
 
-Tests are fully network-free and disk-free. Chroma runs in-memory via
-`EphemeralClient`; the OpenAI embedder and the LLM step are replaced with
-deterministic fakes.
+Tests are fully network-free, disk-free, and do not require
+sentence-transformers or torch. Chroma runs in-memory via `EphemeralClient`;
+the local embedder and the LLM step are replaced with deterministic fakes.
 
 ```bash
 pip install -e ../../sdk

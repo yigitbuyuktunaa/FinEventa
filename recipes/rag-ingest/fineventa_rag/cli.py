@@ -2,7 +2,7 @@
 
 Both entry points:
 - Load config from environment via load_config().
-- Set httpx and openai loggers to WARNING so URLs (which may contain keys)
+- Set httpx and anthropic loggers to WARNING so URLs (which may contain keys)
   are never emitted at INFO level.
 - Exit with a non-zero code and a clear message on config or auth errors.
 """
@@ -26,10 +26,10 @@ def _setup_logging() -> None:
         stream=sys.stdout,
     )
     # httpx logs request URLs at INFO which may contain API keys in query params.
-    # openai may also emit key-adjacent info at DEBUG/INFO.
+    # anthropic may also emit key-adjacent info at DEBUG/INFO.
     # Raise both to WARNING to prevent accidental leakage.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    logging.getLogger("openai").setLevel(logging.WARNING)
+    logging.getLogger("anthropic").setLevel(logging.WARNING)
 
 
 def ingest_main() -> None:

@@ -6,7 +6,7 @@ Flow:
        Optionally filter by ticker metadata.
     3. Build a grounded prompt that instructs the LLM to answer ONLY from
        the provided filings and to cite filing_ids.
-    4. Call the LLM (default: OpenAI chat completions).
+    4. Call the LLM (default: Anthropic Claude).
     5. Return AskResult with the answer text and source filing_ids.
 """
 
@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from fineventa_rag.config import Config
-from fineventa_rag.embedder import Embedder, OpenAIEmbedder
+from fineventa_rag.embedder import Embedder, LocalEmbedder
 from fineventa_rag.store import ChromaStore, RetrievedDoc
 
 # System prompt template for the grounded QA step.
@@ -28,6 +28,9 @@ _SYSTEM_PROMPT = (
     "Always cite the filing_id(s) you relied on at the end of your answer, "
     "formatted as: Sources: <filing_id>, <filing_id>, ..."
 )
+
+# Maximum tokens the LLM may use for its answer.
+_MAX_TOKENS = 1024
 
 
 @dataclass
@@ -57,22 +60,24 @@ def build_prompt(question: str, docs: list[RetrievedDoc]) -> str:
 
 
 def _default_llm_complete(config: Config) -> Callable[[str, str], str]:
-    """Return the default LLM completion function using OpenAI chat completions."""
+    """Return the default LLM completion function using Anthropic Claude."""
 
     def _call(system: str, user: str) -> str:
-        import openai  # noqa: PLC0415 -- lazy import keeps startup fast
+        import anthropic  # noqa: PLC0415 -- lazy import keeps startup fast
 
-        client = openai.OpenAI(api_key=config.openai_api_key)
-        response = client.chat.completions.create(
+        client = anthropic.Anthropic(api_key=config.anthropic_api_key)
+        message = client.messages.create(
             model=config.chat_model,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
+            max_tokens=_MAX_TOKENS,
+            system=system,
+            messages=[{"role": "user", "content": user}],
         )
-        choice = response.choices[0]
-        content = choice.message.content
-        return content if content is not None else ""
+        # message.content is a list of content blocks; the first is the text block.
+        block = message.content[0]
+        # anthropic SDK types content blocks as a union; guard for the text case.
+        if hasattr(block, "text"):
+            return str(block.text)
+        return ""
 
     return _call
 
@@ -100,12 +105,12 @@ def ask(
     ticker:
         When set, restrict retrieval to filings for this ticker symbol.
     embedder:
-        Embedder instance. Defaults to OpenAIEmbedder from config.
+        Embedder instance. Defaults to LocalEmbedder from config.
     store:
         ChromaStore to query. Defaults to a PersistentClient store.
     llm_complete:
-        Callable(system, user) -> answer_str. Defaults to OpenAI chat
-        completions with config.chat_model. Inject a stub for tests.
+        Callable(system, user) -> answer_str. Defaults to Anthropic Claude
+        with config.chat_model. Inject a stub for tests.
 
     Returns
     -------
@@ -113,7 +118,7 @@ def ask(
         The answer and filing_ids of the retrieved documents used as context.
     """
     if embedder is None:
-        embedder = OpenAIEmbedder(api_key=config.openai_api_key, model=config.embedding_model)
+        embedder = LocalEmbedder(model_name=config.embedding_model)
 
     if store is None:
         store = ChromaStore(path=config.chroma_path, collection_name=config.collection_name)

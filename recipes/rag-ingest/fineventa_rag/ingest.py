@@ -17,7 +17,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from fineventa_rag.config import Config
-from fineventa_rag.embedder import Embedder, OpenAIEmbedder
+from fineventa_rag.embedder import Embedder, LocalEmbedder
 from fineventa_rag.store import ChromaStore
 
 if TYPE_CHECKING:
@@ -66,7 +66,7 @@ def ingest(
     limit:
         Maximum number of recent filings to fetch.
     embedder:
-        Embedder instance to use. Defaults to OpenAIEmbedder from config.
+        Embedder instance to use. Defaults to LocalEmbedder from config.
     store:
         ChromaStore to upsert into. Defaults to a PersistentClient store.
     client:
@@ -85,7 +85,7 @@ def ingest(
         )
 
     if embedder is None:
-        embedder = OpenAIEmbedder(api_key=config.openai_api_key, model=config.embedding_model)
+        embedder = LocalEmbedder(model_name=config.embedding_model)
 
     if store is None:
         store = ChromaStore(path=config.chroma_path, collection_name=config.collection_name)

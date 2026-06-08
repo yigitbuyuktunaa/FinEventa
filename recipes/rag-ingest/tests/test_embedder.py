@@ -1,16 +1,18 @@
 """Unit tests for fineventa_rag.embedder.
 
-All tests are network-free. OpenAIEmbedder is tested with a stubbed
-openai client so no real HTTP requests are made.
+All tests are network-free and do not require sentence-transformers or torch.
+LocalEmbedder is tested by injecting a fake SentenceTransformer via sys.modules
+so the heavy library is never imported.
 """
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+import sys
+import types
 
 import pytest
 
-from fineventa_rag.embedder import Embedder, OpenAIEmbedder
+from fineventa_rag.embedder import Embedder, LocalEmbedder
 
 # ---------------------------------------------------------------------------
 # Fake embedder used across the test suite
@@ -39,14 +41,9 @@ def test_fake_embedder_satisfies_protocol() -> None:
 @pytest.mark.unit
 def test_fake_embedder_returns_one_vector_per_text() -> None:
     """embed() must return exactly as many vectors as there are input texts."""
-    # Arrange
     fe = FakeEmbedder()
     texts = ["hello", "world", "foo"]
-
-    # Act
     result = fe.embed(texts)
-
-    # Assert
     assert len(result) == 3
 
 
@@ -65,69 +62,86 @@ def test_fake_embedder_empty_input_returns_empty() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tests: OpenAIEmbedder with a stubbed openai client
+# Helpers: inject a fake sentence_transformers module
 # ---------------------------------------------------------------------------
 
 
-def _make_embedding_item(index: int, vector: list[float]) -> MagicMock:
-    """Build a mock embedding response item."""
-    item = MagicMock()
-    item.index = index
-    item.embedding = vector
-    return item
+def _make_fake_st_module(vectors: list[list[float]]) -> types.ModuleType:
+    """Return a fake sentence_transformers module whose SentenceTransformer.encode
+    returns the provided vectors as plain Python lists (no numpy)."""
+
+    class FakeSentenceTransformer:
+        def __init__(self, model_name: str) -> None:
+            self._model_name = model_name
+
+        def encode(self, texts: list[str], show_progress_bar: bool = False) -> list[list[float]]:
+            # Return one vector per input text (trim or pad to match len).
+            return [vectors[i % len(vectors)] for i in range(len(texts))]
+
+    module = types.ModuleType("sentence_transformers")
+    module.SentenceTransformer = FakeSentenceTransformer  # type: ignore[attr-defined]
+    return module
 
 
-def _make_openai_response(vectors: list[list[float]]) -> MagicMock:
-    """Build a mock openai.embeddings.create response."""
-    response = MagicMock()
-    response.data = [_make_embedding_item(i, v) for i, v in enumerate(vectors)]
-    return response
-
-
-@pytest.mark.unit
-def test_openai_embedder_returns_vectors_in_order() -> None:
-    """OpenAIEmbedder.embed must return vectors in the same order as input texts."""
-    # Arrange
-    vectors = [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]]
-    mock_response = _make_openai_response(vectors)
-
-    mock_openai = MagicMock()
-    mock_openai.OpenAI.return_value.embeddings.create.return_value = mock_response
-
-    with patch.dict("sys.modules", {"openai": mock_openai}):
-        embedder = OpenAIEmbedder(api_key="sk-test", model="text-embedding-3-small")
-        result = embedder.embed(["a", "b", "c"])
-
-    # Assert
-    assert result == vectors
+# ---------------------------------------------------------------------------
+# Tests: LocalEmbedder with injected fake sentence_transformers
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_openai_embedder_empty_input_skips_api_call() -> None:
-    """embed([]) must return [] without calling the OpenAI API."""
-    mock_openai = MagicMock()
+def test_local_embedder_returns_plain_floats(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LocalEmbedder.embed must return list[list[float]] of plain Python floats."""
+    fake_vectors = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", _make_fake_st_module(fake_vectors))
 
-    with patch.dict("sys.modules", {"openai": mock_openai}):
-        embedder = OpenAIEmbedder(api_key="sk-test")
-        result = embedder.embed([])
+    embedder = LocalEmbedder(model_name="all-MiniLM-L6-v2")
+    result = embedder.embed(["text one", "text two"])
+
+    assert len(result) == 2
+    for vec in result:
+        assert all(isinstance(x, float) for x in vec)
+
+
+@pytest.mark.unit
+def test_local_embedder_empty_input_returns_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """embed([]) must return [] without calling encode."""
+    fake_vectors = [[1.0, 0.0]]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", _make_fake_st_module(fake_vectors))
+
+    embedder = LocalEmbedder()
+    result = embedder.embed([])
 
     assert result == []
-    mock_openai.OpenAI.return_value.embeddings.create.assert_not_called()
 
 
 @pytest.mark.unit
-def test_openai_embedder_passes_model_and_texts_to_api() -> None:
-    """OpenAIEmbedder must forward the model name and texts to the API."""
-    mock_response = _make_openai_response([[0.1, 0.2]])
-    mock_openai = MagicMock()
-    create_mock = mock_openai.OpenAI.return_value.embeddings.create
-    create_mock.return_value = mock_response
+def test_local_embedder_satisfies_protocol(monkeypatch: pytest.MonkeyPatch) -> None:
+    """LocalEmbedder must be recognized as an Embedder at runtime."""
+    fake_vectors = [[0.0, 1.0]]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", _make_fake_st_module(fake_vectors))
 
-    with patch.dict("sys.modules", {"openai": mock_openai}):
-        embedder = OpenAIEmbedder(api_key="sk-test", model="text-embedding-3-small")
-        embedder.embed(["some text"])
+    embedder = LocalEmbedder()
+    assert isinstance(embedder, Embedder)
 
-    create_mock.assert_called_once_with(
-        model="text-embedding-3-small",
-        input=["some text"],
-    )
+
+@pytest.mark.unit
+def test_local_embedder_raises_clear_error_when_not_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When sentence_transformers is absent, LocalEmbedder.__init__ must raise ImportError
+    with a message that includes the install command."""
+    # Remove the module from sys.modules so the lazy import fails.
+    monkeypatch.delitem(sys.modules, "sentence_transformers", raising=False)
+
+    # Patch builtins.__import__ to raise ImportError only for sentence_transformers.
+    real_import = __builtins__.__import__ if hasattr(__builtins__, "__import__") else __import__  # type: ignore[attr-defined]
+
+    def _fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "sentence_transformers":
+            raise ImportError("No module named 'sentence_transformers'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", _fake_import)
+
+    with pytest.raises(ImportError, match="pip install 'fineventa-rag\\[embeddings\\]'"):
+        LocalEmbedder()

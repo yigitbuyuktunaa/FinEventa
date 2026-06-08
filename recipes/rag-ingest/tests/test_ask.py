@@ -24,7 +24,7 @@ from tests.test_embedder import FakeEmbedder
 _DEFAULT_CONFIG = Config(
     fineventa_base_url="http://localhost:8000",
     fineventa_api_key="bdt_live_test",
-    openai_api_key="sk-test",
+    anthropic_api_key="sk-ant-test",
 )
 
 
