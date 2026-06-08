@@ -29,6 +29,12 @@ from pydantic import ValidationError as PydanticValidationError
 
 from app.exceptions import AIParseError, AIUpstreamError, MissingAPIKeyError
 from app.schemas.ai import KAP_CATEGORY_VALUES, AIEnrichmentOutput
+from app.schemas.extractions import (
+    EXTRACTION_FIELDS_MODELS,
+    EXTRACTION_SCHEMA_VERSION,
+    EXTRACTION_TYPES,
+    ExtractionParseOutput,
+)
 from app.utils.costs import calculate_cost_usd
 from app.utils.logging import get_logger
 
@@ -66,6 +72,7 @@ MAX_TOKENS_SUMMARY: int = 300
 MAX_TOKENS_SENTIMENT: int = 150
 MAX_TOKENS_CLASSIFY: int = 100
 MAX_TOKENS_ENRICH: int = 700
+MAX_TOKENS_EXTRACT: int = 600
 
 # Retry configuration
 MAX_RETRIES: int = 3
@@ -136,6 +143,23 @@ class AIEnrichmentResult:
     # event_subtype captures fine-grain detail for corporate_action rows.
     # Populated by the AI prompt in PR-5; defaults to None until then.
     event_subtype: str | None = None
+
+
+@dataclass(frozen=True)
+class AIExtractionResult:
+    """Structured result from the single-call extract() path."""
+
+    extraction_type: str
+    fields: dict[str, object]
+    evidence: dict[str, str]
+    confidence: float
+    schema_version: str
+    tokens_input: int
+    tokens_output: int
+    latency_ms: int
+    cost_usd: float
+    model: str
+    prompt_version: str
 
 
 # ---------------------------------------------------------------------------
@@ -304,6 +328,87 @@ class AIEnricher:
             cost_usd=cost,
             model=model_used,
             prompt_version=resolved_prompt_version,
+        )
+
+    async def extract(
+        self,
+        content: str,
+        *,
+        extraction_type: str,
+        prompt_version: str | None = None,
+    ) -> AIExtractionResult:
+        """Extract typed structured facts from a filing with one AI call.
+
+        Args:
+            content:         Raw filing text to analyze.
+            extraction_type: One of EXTRACTION_TYPES (e.g. "dividend").
+            prompt_version:  Optional prompt version override.  When None,
+                             defaults to "v1" and uses prompt file
+                             extract_{extraction_type}_v1.txt.  Pass an
+                             explicit value such as "v2" to load
+                             extract_{extraction_type}_v2.txt.
+
+        Returns:
+            AIExtractionResult with typed fields, evidence, tokens, and cost.
+
+        Raises:
+            ValueError:         When extraction_type is not in EXTRACTION_TYPES.
+            MissingAPIKeyError: When no AI provider client is available.
+            AIParseError:       When the AI response JSON is malformed or the
+                                fields fail per-type schema validation.
+            AIUpstreamError:    When all retries are exhausted.
+        """
+        if extraction_type not in EXTRACTION_TYPES:
+            raise ValueError(
+                f"Unknown extraction_type '{extraction_type}'. "
+                f"Must be one of: {', '.join(EXTRACTION_TYPES)}."
+            )
+
+        resolved_version = prompt_version if prompt_version is not None else "v1"
+        prompt_file = f"extract_{extraction_type}_{resolved_version}.txt"
+        prompt = self._load_prompt(prompt_file)
+        user_message = prompt.replace("{content}", content)
+        started_ms = int(time.monotonic() * 1000)
+
+        raw, model_used = await self._call_with_failover(
+            user_message=user_message,
+            max_tokens=MAX_TOKENS_EXTRACT,
+            call_label="extract",
+        )
+        latency_ms = int(time.monotonic() * 1000) - started_ms
+        parsed = self._parse_extraction_output(raw, extraction_type)
+
+        tokens_in = raw.get("tokens_input", 0)
+        tokens_out = raw.get("tokens_output", 0)
+        cost = calculate_cost_usd(tokens_in, tokens_out, model=model_used)
+
+        # Resolved prompt_version label stored in DB (e.g. "dividend_v1").
+        stored_prompt_version = f"{extraction_type}_{resolved_version}"
+
+        logger.info(
+            "ai_extract_completed",
+            model=model_used,
+            extraction_type=extraction_type,
+            prompt_version=stored_prompt_version,
+            tokens_input=tokens_in,
+            tokens_output=tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=cost,
+            confidence=parsed.confidence,
+        )
+
+        return AIExtractionResult(
+            extraction_type=extraction_type,
+            fields=parsed.fields,
+            evidence=parsed.evidence,
+            confidence=parsed.confidence,
+            schema_version=EXTRACTION_SCHEMA_VERSION,
+            tokens_input=tokens_in,
+            tokens_output=tokens_out,
+            latency_ms=latency_ms,
+            cost_usd=cost,
+            model=model_used,
+            prompt_version=stored_prompt_version,
         )
 
     async def sentiment(
@@ -703,6 +808,45 @@ class AIEnricher:
             return AIEnrichmentOutput.model_validate(parsed)
         except PydanticValidationError as exc:
             raise AIParseError(f"AI enrichment JSON failed schema validation: {exc}") from exc
+
+    @classmethod
+    def _parse_extraction_output(
+        cls, raw: dict[str, Any], extraction_type: str
+    ) -> ExtractionParseOutput:
+        """Parse and validate the structured single-call extraction payload.
+
+        Steps:
+          1. Parse the AI JSON text and verify required keys are present.
+          2. Validate the top-level shape against ExtractionParseOutput.
+          3. Validate the nested ``fields`` dict against the type-specific
+             Pydantic model (extra="forbid" rejects any unknown keys).
+          4. Dump the validated fields model back to a plain dict so the
+             caller always receives canonical Python types.
+
+        Raises:
+            AIParseError: On any parse or schema validation failure.
+        """
+        parsed = cls._parse_json(raw, required_keys={"fields", "confidence"})
+        try:
+            parse_output = ExtractionParseOutput.model_validate(parsed)
+        except PydanticValidationError as exc:
+            raise AIParseError(f"AI extraction JSON failed shape validation: {exc}") from exc
+
+        fields_model_cls = EXTRACTION_FIELDS_MODELS[extraction_type]
+        try:
+            validated_fields = fields_model_cls.model_validate(parse_output.fields)
+        except PydanticValidationError as exc:
+            raise AIParseError(
+                f"AI extraction fields failed {extraction_type} schema validation: {exc}"
+            ) from exc
+
+        # Replace raw fields dict with the validated (and serialized) version so
+        # unknown keys that slipped through are gone, and types are canonical.
+        return ExtractionParseOutput(
+            fields=validated_fields.model_dump(),
+            evidence=parse_output.evidence,
+            confidence=parse_output.confidence,
+        )
 
 
 # ---------------------------------------------------------------------------
