@@ -388,6 +388,105 @@ worker retry rather than silently persisting unknown data.
 
 ---
 
+## GET /v1/filings/{filing_id}/historical-context
+
+Returns the historical reaction distribution for past filings of the same type
+as the requested filing. This is a BASE RATE over sampled past events, NOT a
+prediction or investment advice. The `disclaimer` field is always present.
+
+Reaction data is computed only for `source="sec_edgar"` filings. KAP, TCMB EVDS,
+and TuIK filings return `sample_size=0` with a clear `reason` (still HTTP 200).
+
+**Cohort basis selection:** event_subtype (when set) takes priority over category.
+
+**Path param:** `filing_id` -- positive integer.
+
+**Successful response (full stats):**
+
+```json
+{
+  "data": {
+    "filing_id": 42,
+    "window": "0_1",
+    "cohort": {
+      "basis": "event_subtype",
+      "value": "agm_egm",
+      "source": "sec_edgar",
+      "ticker": "AAPL"
+    },
+    "sample_size": 87,
+    "stats": {
+      "mean": 0.0023,
+      "stddev": 0.0181,
+      "median": 0.0008,
+      "p10": -0.0142,
+      "p25": -0.0061,
+      "p75": 0.0089,
+      "p90": 0.0201,
+      "share_positive": 0.54,
+      "share_negative": 0.40
+    },
+    "ticker_cut": {
+      "mean": 0.0031,
+      "stddev": 0.0094,
+      "median": 0.0019,
+      "p10": -0.0055,
+      "p25": -0.0011,
+      "p75": 0.0072,
+      "p90": 0.0140,
+      "share_positive": 0.58,
+      "share_negative": 0.37
+    },
+    "low_confidence": false,
+    "reason": null,
+    "disclaimer": "Historical base rate over the sampled past filings; not a prediction. Past reactions do not imply future ones."
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
+
+All abnormal return values are decimals: `0.0023` means +0.23 percent.
+
+`ticker_cut` is `null` when the specific ticker has no computed reactions in the
+cohort. `low_confidence` is `true` when `sample_size < 20`.
+
+**Insufficient-data response (200, not an error):**
+
+Returned when reactions cannot be shown: non-SEC source, no enrichment yet, or
+cohort is empty.
+
+```json
+{
+  "data": {
+    "filing_id": 17,
+    "window": "0_1",
+    "cohort": null,
+    "sample_size": 0,
+    "stats": null,
+    "ticker_cut": null,
+    "low_confidence": true,
+    "reason": "filing has no category/event_subtype yet (enrichment pending or unavailable)",
+    "disclaimer": "Historical base rate over the sampled past filings; not a prediction. Past reactions do not imply future ones."
+  },
+  "disclaimer": "Bu API yatirim tavsiyesi degildir."
+}
+```
+
+Possible `reason` values:
+- `"filing has no category/event_subtype yet (enrichment pending or unavailable)"` -- enrichment not done
+- `"no historical reaction data for this source yet (reactions are computed for SEC filings)"` -- non-SEC source
+- `"not enough historical filings of this type yet"` -- SEC but cohort is empty
+
+**Error responses:**
+
+| Status | Condition |
+|---|---|
+| 404 | `filing_id` does not exist |
+| 401 | Missing or invalid API key |
+| 429 | Rate limit exceeded |
+
+---
+
 ## Backward Compatibility: /v1/kap/notifications
 
 The `/v1/kap/notifications/*` namespace is preserved from Sprint 1/2 and returns

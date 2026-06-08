@@ -115,6 +115,7 @@ All authenticated endpoints require `Authorization: Bearer <KEY>`.
 | `GET /v1/filings/{id}/summary` | Stored AI summary for a processed filing. Returns 202 + Retry-After while enrichment is in progress. |
 | `GET /v1/filings/{id}/sentiment` | Stored AI sentiment score. Same 4-state response pattern as `/summary`. |
 | `GET /v1/filings/{id}/classify` | Stored AI category classification. Same 4-state response pattern as `/summary`. |
+| `GET /v1/filings/{id}/historical-context` | Historical reaction distribution for similar past filings (base rate, not a forecast). Returns sample size, percentile stats, and a fixed disclaimer. Reaction data available for SEC EDGAR filings only. |
 | `GET /v1/kap/notifications` | KAP-only filings (backward-compatible namespace; returns `source="kap"` rows only). |
 | `GET /v1/kap/notifications/latest` | Most recent KAP notifications, non-paginated. |
 | `GET /v1/kap/notifications/{id}` | Single KAP notification with enrichment. Returns 404 for non-KAP IDs. |
@@ -245,6 +246,11 @@ published metrics from committed recorded outputs with no API call and no
 network, so a future prompt or model change cannot silently break the result.
 Full methodology and limitations: [`docs/eval-methodology.md`](docs/eval-methodology.md)
 and [`fineventa-eval/reports/SONUC_RAPORU.md`](fineventa-eval/reports/SONUC_RAPORU.md).
+
+That same base-rate idea is now live in the API: `GET /v1/filings/{id}/historical-context`
+returns the historical reaction distribution for filings of the same event type,
+so callers can see what typically happened in the past -- without any claim about
+what will happen next. The response always includes a disclaimer to that effect.
 
 ---
 
