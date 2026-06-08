@@ -27,11 +27,13 @@ from app.schemas.ai import (
 )
 from app.schemas.kap import FilingDetailResponseSchema, FilingResponseSchema
 from app.schemas.pagination import Envelope, build_pagination
+from app.schemas.reactions import HistoricalContextResponseSchema
 from app.services.ai_endpoint_helpers import (
     build_classify_response,
     build_sentiment_response,
     build_summary_response,
 )
+from app.services.historical_context import build_historical_context
 
 router = APIRouter(prefix="/filings", tags=["filings"])
 
@@ -248,3 +250,38 @@ async def get_filing_classify(
     Delegates to the same helper as /v1/kap/notifications/{id}/classify.
     """
     return await build_classify_response(response, filing_id, session)
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/filings/{filing_id}/historical-context
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{filing_id}/historical-context",
+    response_model=Envelope[HistoricalContextResponseSchema],
+    response_model_exclude={"pagination"},
+)
+async def get_filing_historical_context(
+    filing_id: int = Path(..., ge=1),
+    _ctx: AuthContext = Depends(require_rate_limit),
+    session: AsyncSession = Depends(get_session),
+) -> Envelope[HistoricalContextResponseSchema]:
+    """Return historical reaction distribution of similar past filings.
+
+    This is a BASE RATE, not a prediction.  The endpoint surfaces what
+    happened to abnormal returns for filings of the same event_subtype or
+    category in the past.  It does not imply that the current filing will
+    produce the same result.
+
+    The disclaimer field is always present in the response and makes the
+    non-predictive nature explicit.
+
+    Cohort basis selection: event_subtype (when set) > category > none.
+    Reaction data exists only for SEC EDGAR filings; KAP/TCMB/TUIK filings
+    return sample_size=0 with a clear reason (200, not an error).
+
+    Returns 404 when filing_id does not exist.
+    """
+    data = await build_historical_context(filing_id=filing_id, session=session)
+    return Envelope(data=data)
