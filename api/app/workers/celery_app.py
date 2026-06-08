@@ -22,6 +22,7 @@ celery_app = Celery(
         "app.workers.ai_worker",
         "app.workers.sec_edgar_worker",
         "app.workers.tcmb_evds_worker",
+        "app.workers.reaction_worker",
     ],
 )
 
@@ -59,6 +60,12 @@ celery_app.conf.update(
             # 1 req/min stays far inside SEC's 10 req/s fair-access policy. Minute
             # granularity keeps the event-driven feed fresh during US market hours.
             "schedule": crontab(),
+        },
+        "compute-pending-reactions": {
+            "task": "app.workers.reaction_worker.compute_pending_reactions",
+            # Hourly at :15 -- offset from the top-of-hour TCMB job to spread
+            # yfinance network load and avoid concurrent heavy-IO tasks.
+            "schedule": crontab(minute=15),
         },
     },
     # Acknowledge the task only after it finishes (not on receipt).

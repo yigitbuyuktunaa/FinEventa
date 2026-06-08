@@ -5,6 +5,7 @@ No secrets are hardcoded here.  Production secrets live in Railway's secret mana
 """
 
 import json
+from datetime import time
 from functools import lru_cache
 from typing import Annotated
 
@@ -281,6 +282,52 @@ class Settings(BaseSettings):
                 "Register at https://evds2.tcmb.gov.tr and set the key in Railway's secret manager."
             )
         return self
+
+    # ------------------------------------------------------------------
+    # Filing market-reaction computation (Sprint 5-6b)
+    # ------------------------------------------------------------------
+    REACTION_BENCHMARK: str = Field(
+        default="SPY",
+        description=(
+            "Benchmark ticker used for market-adjusted abnormal return computation. "
+            "SPY (S&P 500 ETF) is the default for SEC EDGAR (US) filings."
+        ),
+    )
+    REACTION_AFTER_CLOSE_CUTOFF_ET: time = Field(
+        default=time(16, 0),
+        description=(
+            "ET wall-clock cutoff for the after-close rule. Filings published at or "
+            "after this time are attributed to the NEXT calendar day. Default 16:00 "
+            "matches the NYSE regular-session close. Accepts HH:MM string from env."
+        ),
+    )
+    REACTION_MIN_TRADING_DAYS: int = Field(
+        default=2,
+        gt=0,
+        description=(
+            "Minimum calendar days a filing must be in the past before the reaction "
+            "worker attempts computation. Ensures t+1 price exists. Default 2."
+        ),
+    )
+    REACTION_PRICE_BUFFER_DAYS: int = Field(
+        default=15,
+        gt=0,
+        description=(
+            "Calendar days added around the event date when downloading prices. "
+            "Mirrored from fineventa-eval PRICE_BUFFER_DAYS=15 to ensure t-1 and "
+            "t+1 exist even near weekends/holidays at the window edges."
+        ),
+    )
+
+    @field_validator("REACTION_AFTER_CLOSE_CUTOFF_ET", mode="before")
+    @classmethod
+    def _parse_cutoff_et(cls, value: object) -> object:
+        """Accept 'HH:MM' strings from environment variables."""
+        if isinstance(value, str):
+            parts = value.strip().split(":")
+            if len(parts) == 2:  # noqa: PLR2004
+                return time(int(parts[0]), int(parts[1]))
+        return value
 
 
 @lru_cache(maxsize=1)

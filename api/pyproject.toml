@@ -28,6 +28,8 @@ dependencies = [
     "tenacity>=8.2.0",
     "python-dotenv>=1.0.0",
     "sentry-sdk[fastapi]>=2.7.0",
+    "yfinance>=0.2.40",
+    "pandas>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -109,6 +111,8 @@ module = [
     "bcrypt.*",
     "structlog.*",
     "redis.*",
+    "yfinance.*",
+    "pandas.*",
 ]
 ignore_missing_imports = true
 
