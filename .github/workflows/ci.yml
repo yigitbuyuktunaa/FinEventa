@@ -254,6 +254,51 @@ jobs:
         run: pytest -q
 
   # -------------------------------------------------------------------------
+  # Analysis notebook recipe lint, type-check, and tests
+  # -------------------------------------------------------------------------
+  analysis-notebook:
+    name: Analysis notebook recipe
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: recipes/analysis-notebook
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-analysis-${{ hashFiles('recipes/analysis-notebook/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-analysis-
+
+      - name: Install local SDK
+        run: pip install -e ../../sdk
+
+      - name: Install recipe with dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: ruff format check
+        run: ruff format --check .
+
+      - name: ruff lint
+        run: ruff check .
+
+      - name: mypy type-check
+        run: mypy fineventa_analysis
+
+      - name: pytest
+        run: pytest -q
+
+  # -------------------------------------------------------------------------
   # Evaluation harness: offline regression gate (no network, no API calls).
   # Recomputes the headline metric from committed recorded outputs and asserts
   # it matches the committed baseline.
