@@ -390,6 +390,8 @@ MIT. See [LICENSE](LICENSE).
 
 **Data disclaimer:** Data and AI-generated content produced by this software are
 for informational purposes only. Nothing produced by this API constitutes
-investment advice. KAP data accesses public disclosures on kap.org.tr; commercial
-redistribution may require MKK (Merkezi Kayit Kurulusu) licensing. You are
-responsible for ensuring your usage complies with applicable terms.
+investment advice. KAP support is provided as an optional, self-hosted connector
+and is disabled by default. Users are responsible for complying with KAP, MKK,
+and Borsa Istanbul data usage, redistribution, and licensing requirements. For
+production or commercial redistribution, use the official KAP Data Dissemination
+Service and obtain the required agreements.
