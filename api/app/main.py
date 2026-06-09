@@ -76,7 +76,7 @@ app = FastAPI(
         "Bilingual AI enrichment (TR/EN summary, sentiment, category). "
         "Bu API yatirim tavsiyesi vermez."
     ),
-    version="0.4.0",
+    version="0.5.0",
     docs_url="/docs" if settings.APP_ENV != "production" else None,
     redoc_url="/redoc" if settings.APP_ENV != "production" else None,
     lifespan=lifespan,
