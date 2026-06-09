@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a problem with the API, worker, SDK, MCP server, or a recipe
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. Please do not include secrets (API keys, tokens)
+        in any field. For security issues, follow SECURITY.md instead.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of the project is affected?
+      options:
+        - api (FastAPI service / worker)
+        - sdk (fineventa-sdk)
+        - mcp-server (fineventa-mcp)
+        - recipes (telegram-bot / analysis-notebook / rag-ingest)
+        - docs
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps. Include the request/command and the response/error.
+      placeholder: |
+        1. Enable SEC_EDGAR_ENABLED=true
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, how you run it (docker compose / bare), and which sources are enabled.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste structured logs or tracebacks. Redact any secrets first.
+      render: shell
+    validations:
+      required: false

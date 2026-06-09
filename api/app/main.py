@@ -82,7 +82,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS -- wildcard is forbidden in production (CLAUDE.md 6.5)
+# CORS -- wildcard is forbidden in production.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ALLOWED_ORIGINS,

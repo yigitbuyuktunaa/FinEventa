@@ -57,7 +57,7 @@ _SOURCE_PROMPT_MAP: dict[str, str] = {
 # Fallback for unknown or absent source values.
 _DEFAULT_GENERIC_PROMPT_ID: str = "enrich_generic_v1"
 
-# Per-call timeout in seconds (CLAUDE.md 4.2)
+# Per-call timeout in seconds.
 AI_TIMEOUT_SECONDS: float = 10.0
 
 # Max completion tokens per call -- kept low to enforce concise output.

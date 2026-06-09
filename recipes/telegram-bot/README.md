@@ -75,7 +75,7 @@ The FinEventa SDK must be installed before this recipe because it is not on
 PyPI.
 
 ```bash
-# 1. Clone the BorsaData repo (or navigate to it if you already have it).
+# 1. Clone the FinEventa repo (or navigate to it if you already have it).
 cd recipes/telegram-bot
 
 # 2. Install the SDK from its local path.

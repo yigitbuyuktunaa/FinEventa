@@ -370,7 +370,7 @@ def test_migration_files_have_required_callables() -> None:
     It checks:
       - The file parses as valid Python.
       - A function named 'upgrade' is defined.
-      - A function named 'downgrade' is defined (CLAUDE.md 7.1 requirement).
+      - A function named 'downgrade' is defined.
       - The 'revision' variable is assigned.
     """
     import ast
@@ -392,7 +392,7 @@ def test_migration_files_have_required_callables() -> None:
         assert "upgrade" in function_names, f"{migration_file.name}: missing upgrade() function"
         assert "downgrade" in function_names, (
             f"{migration_file.name}: missing downgrade() function -- "
-            "CLAUDE.md 7.1 requires idempotent migrations with both up and down paths"
+            "Migrations must be idempotent and define both up and down paths"
         )
 
         # Verify 'revision' is assigned at module level.
