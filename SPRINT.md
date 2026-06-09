@@ -7,21 +7,36 @@
 
 ## Mevcut Sprint
 
-**Sprint 4 -- Open-Source Pivot + Agent/Developer Integration**
-**Status:** TAMAMLANDI (2026-06-06). Tüm PR'lar merge edildi.
+**Sprint 5 -- Evaluation, Recipes, Typed Facts + Launch Polish**
+**Status:** FEATURE PR'LERİ TAMAMLANDI. Public GitHub polish devam ediyor (2026-06-09).
 **Repo:** Açık kaynak, self-hosted, bring-your-own-keys (pivot kararı 2026-06-05).
 
 Sprint 4, planlanan SaaS yol haritasından (Stripe billing, webhook abonelik,
-dashboard, Telegram bot) **tamamen ayrıldı**. Yeni hedef: gelir değil, CV/portföy
-değeri + açık kaynak katkı + "AI agent'lar ve quant trader'lar entegre edebilsin".
-Her kullanıcı repoyu klonlar, kendi API anahtarlarını (Anthropic/SEC/TCMB) `.env`'e
-koyar, kendi makinesinde çalıştırır.
+dashboard) **tamamen ayrıldı**. Yeni hedef: CV/portföy değeri, açık kaynak katkı
+ve "AI agent'lar ve quant trader'lar entegre edebilsin". Her kullanıcı repoyu
+klonlar, kendi API anahtarlarını (Anthropic/SEC/TCMB) `.env`'e koyar, kendi
+makinesinde çalıştırır.
 
-Sprint 4'te tamamlananlar:
+Sprint 4'te tamamlanan temel platform:
 - **4A** -- Open-source pivot: Subscription/Stripe modeli kaldırıldı, API key bootstrap CLI (`python -m app.cli create-key`), SEC/TCMB poll cadence sıkılaştırıldı.
 - **4B** -- MCP server (`fineventa-mcp`): standalone paket, 6 tool + sources resource, Claude Desktop / Cursor entegrasyonu.
 - **4C/4D** -- Python SDK (`fineventa-sdk`): sync + async typed client, tam README.
 - **4E** -- WebSocket streaming (`WS /v1/stream/filings`): Redis pub/sub fan-out, real-time filing event'leri.
+
+Sprint 5'te tamamlanan ürün/cila katmanı:
+- SDK streaming consumer (`client.stream()`).
+- Self-hosted Telegram bot, Discord webhook, RAG ingest/ask ve offline analysis notebook recipe'leri.
+- AI eval + event-study pipeline, dokümante edilmiş "sentiment forecast değildir" sonucu.
+- Filing extraction endpoint'i: typed facts + evidence snippets.
+- Historical-context endpoint'i: benzer SEC filing'leri için geçmiş reaksiyon dağılımı.
+- AI failover Anthropic-internal modele sadeleştirildi.
+- Uygulanmayan TÜİK source kaldırıldı.
+
+Launch polish için kalanlar:
+- README/docs/.env.example tutarlılık sweep'i.
+- CONTRIBUTING.md, SECURITY.md, issue/PR template, CI badge ve repo topics.
+- Public diagram/screenshot asset'i.
+- Full-suite son koşu ve `git diff --check`.
 
 NOT: Aşağıdaki Sprint 3 plan detayı (PR-1..PR-9) **tarihsel kayıt** olarak korunur.
 Güncel mimari için README.md ve docs/ referans alınmalıdır.

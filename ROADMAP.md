@@ -8,7 +8,7 @@ Status legend: **Shipped** / **In progress** / **Planned** / **Exploration**
 
 ---
 
-## Shipped (Sprint 1 to 4)
+## Shipped (Sprint 1 to 5)
 
 - Core REST API (FastAPI, async, PostgreSQL, Redis).
 - Multi-source ingestion via a pluggable `SourceAdapter`: KAP (BIST), SEC EDGAR
@@ -21,42 +21,33 @@ Status legend: **Shipped** / **In progress** / **Planned** / **Exploration**
 - Python SDK (`fineventa-sdk`): typed sync and async clients.
 - WebSocket streaming (`WS /v1/stream/filings`): Redis pub/sub fan-out, real-time
   filing events.
+- SDK streaming consumer (`client.stream()`): typed sync/async consumers over the
+  WebSocket.
+- Self-hosted Telegram bot recipe, Discord webhook push recipe, vector-DB/RAG
+  recipe, and offline analysis notebook.
+- AI evaluation and event-study pipeline over recorded SEC 8-K outputs, with a
+  documented "sentiment is not a forecast" result.
+- Structured extraction endpoint for typed facts with evidence snippets.
+- Historical-context endpoint for base-rate reaction distributions on similar
+  SEC filings.
 
 ---
 
-## In progress (Sprint 5)
+## In progress
 
-Theme: make the system tangible and consumable end to end.
-
-- **SDK streaming consumer** (`client.stream()`): an async/sync iterator over the
-  WebSocket so consuming the live feed is one line.
-- **Telegram bot** (self-hosted recipe): each user runs their own bot with their
-  own token; proves the full ingest to delivery pipeline in something you can put
-  in your pocket.
-- **`recipes/` examples**: Discord webhook push, vector-DB / RAG ingestion, and an
-  analysis notebook. Lowers the "what do I do with this" barrier to near zero.
-- **AI enrichment eval harness**: a small labelled set plus metrics for summary
-  quality and classification accuracy, with prompt regression testing.
-- **Deeper AI enrichment**: entity-level synthesis ("what happened to TICKER this
-  week across all sources") and structured extraction (dividend amount, buyback
-  size, guidance) into typed fields.
-- **Event-study enrichment**: when a filing lands, find similar past filings via
-  embeddings and report the historical price reaction ("the last N times a company
-  announced a buyback, the stock moved +X% on average, std Y%").
+- Public launch polish: CI badges, CONTRIBUTING, SECURITY, issue templates,
+  license check, screenshot/diagram assets, clean `.env.example`, and a final
+  README pass.
+- Historical backfill scripts: seed months of SEC and TCMB data on first run.
 
 ---
 
 ## Planned
 
-- **Autonomous paper-trading agent** (showcase): an agent subscribes to the
-  stream, reasons about each filing, and acts on a paper-trading account
-  (free, no real money). A live, watchable demo of the event-driven thesis. Framed
-  as an AI-behaviour demo, not investment advice.
 - SEC 10-K / 10-Q full-text support (beyond 8-K).
 - Cursor pagination for large historical queries.
-- Historical backfill scripts (seed months of SEC and TCMB data on first run).
-- Public launch: GitHub polish (CI badge, CONTRIBUTING, topics), make the repo
-  public, write-up.
+- Autonomous paper-trading showcase with paper money only, framed as an
+  AI-behaviour demo rather than investment advice.
 
 ---
 

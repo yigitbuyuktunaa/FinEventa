@@ -1,6 +1,6 @@
 # Local Development
 
-> Lokal makinada BorsaData stack'ini ayağa kaldırma, migrate etme, seed etme, test çalıştırma ve sık karşılaşılan sorunlar.
+> Lokal makinada FinEventa stack'ini ayağa kaldırma, migrate etme, seed etme, test çalıştırma ve sık karşılaşılan sorunlar.
 
 ---
 

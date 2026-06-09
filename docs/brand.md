@@ -63,7 +63,7 @@ US'de çalışan, kişisel portföyünü yöneten, hobi quant'çı Türk develop
 
 ## Pozisyonlama Cümlesi
 
-> "Türkiye'den global piyasalara yatırım yapan geliştiriciler için tek event API. KAP, SEC EDGAR, TCMB ve TÜİK'i tek yüzeyde, bilingual AI yorumuyla."
+> "Türkiye'den global piyasalara yatırım yapan geliştiriciler için tek event API. KAP, SEC EDGAR ve TCMB'yi tek yüzeyde, bilingual AI yorumuyla."
 
 ---
 
@@ -85,7 +85,7 @@ FinEventa'nın boşluğu: **bilingual + multi-source + indie/SMB priced.**
 Sprint 2 sonunda iki sebeple pivot yapıldı:
 
 1. **MKK kullanım izni kısıtı**: KAP verisini API olarak satmak izin maddelerinden 7/8'ini doğrudan ihlal ediyor. Akademik lisans yolu açık (ODTÜ İstatistik bölümü) ama ticari satış engelli. Tek kaynaklı (KAP-only) ürün cografi-hukuki olarak çıkmaza giriyordu.
-2. **Marka kapsamı çok dar**: "BorsaData" sadece BIST'i ima ediyor. Multi-source pivotta SEC EDGAR + TCMB + TÜİK eklendiğinde isim sınırlayıcı oluyordu.
+2. **Marka kapsamı çok dar**: "BorsaData" sadece BIST'i ima ediyor. Multi-source pivotta SEC EDGAR + TCMB eklendiğinde isim sınırlayıcı oluyordu.
 
 **FinEventa** ismi:
 - "Fin" = financial scope

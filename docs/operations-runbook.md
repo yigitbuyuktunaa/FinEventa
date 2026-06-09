@@ -323,11 +323,10 @@ to fail to start rather than silently using the wrong pricing. Check
 
 ## Kill Switch -- Stop All AI Enrichment
 
-Remove or blank both AI keys and restart the worker:
+Remove or blank the Anthropic key and restart the worker:
 
 ```bash
 railway variables set ANTHROPIC_API_KEY="" --service worker
-railway variables set OPENAI_API_KEY="" --service worker
 railway restart --service worker
 ```
 
@@ -378,10 +377,10 @@ returns `{"status": "degraded"}` with `postgres: "down"`.
 ## AI Provider Down
 
 **Anthropic down:**
-- `enrich_notification` retries 3x then marks row `failed`. Worker stays alive.
-- If `OPENAI_API_KEY` is set, falls back to GPT-4o-mini.
+- `enrich_notification` retries the primary Anthropic model, then tries the configured
+  `AI_FAILOVER_MODEL`. If both fail, it marks the row `failed`. Worker stays alive.
 - API endpoints return stored results -- not affected for already-enriched rows.
-- Sentry: `ai_anthropic_failed_falling_over_to_openai` warning count increases.
+- Sentry: Anthropic upstream failure warning count increases.
 
 **Cost spike:**
 
