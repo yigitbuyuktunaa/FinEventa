@@ -1,7 +1,10 @@
 # FinEventa
 
-Self-hostable, event-driven financial data API for AI agents and quant traders.
+Self-hosted, bring-your-own-keys financial event API for AI agents and quant
+traders. Multi-source ingestion (KAP, SEC EDGAR, TCMB EVDS), bilingual AI
+enrichment, and first-class MCP + Python SDK access.
 
+[![CI](https://github.com/yigitbuyuktunaa/borsadata/actions/workflows/ci.yml/badge.svg)](https://github.com/yigitbuyuktunaa/borsadata/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
 
@@ -94,7 +97,20 @@ docker compose exec api alembic upgrade head
 # Create your first API key (printed once; copy it now)
 docker compose exec api python -m app.cli create-key --tier pro
 
+curl http://localhost:8000/v1/health
 curl -H "Authorization: Bearer <KEY>" http://localhost:8000/v1/filings/latest
+```
+
+Sources are off by default. To start ingesting, enable one in `.env` and restart:
+
+```bash
+# SEC EDGAR (US 8-K filings) -- needs a User-Agent per SEC policy
+SEC_EDGAR_ENABLED=true
+SEC_USER_AGENT="YourApp you@example.com"
+
+# Then seed the full company list so filings resolve to tickers
+# (required for ticker filtering and historical-context):
+docker compose exec api python -m scripts.seed_sec_companies
 ```
 
 Interactive API docs are available at `http://localhost:8000/docs` when
@@ -342,17 +358,18 @@ setup guide including migrations, seed data, worker behaviour, and troubleshooti
 | [`docs/configuration.md`](docs/configuration.md) | All environment variables, per-source enable flags, production boot validators |
 | [`docs/local-development.md`](docs/local-development.md) | Local setup, migrations, seed data, worker, troubleshooting |
 | [`docs/operations-runbook.md`](docs/operations-runbook.md) | Deploy, Celery beat tasks, source enable/disable, AI model swap, incident response |
-| [`SPRINT.md`](SPRINT.md) | Current sprint goal and task list |
+| [`docs/eval-methodology.md`](docs/eval-methodology.md) | How we evaluate the AI enrichment (event-study methodology) |
+
+For roadmap and project direction, see [`ROADMAP.md`](ROADMAP.md). Project history
+lives in the commit and pull-request log.
 
 ---
 
-## Sprint History
+## Contributing
 
-| Sprint | Closeout |
-|---|---|
-| Sprint 1 -- FastAPI scaffolding, auth, rate limit, AI enrichment | [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md) |
-| Sprint 2 -- Hardening, orphan recovery, single-call AI, backfill | [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md) |
-| Sprint 3 -- Multi-source: SEC EDGAR, TCMB EVDS, /v1/filings | [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md) |
+Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the dev
+setup, test/lint commands, and PR conventions. Security reports: see
+[`SECURITY.md`](SECURITY.md).
 
 ---
 

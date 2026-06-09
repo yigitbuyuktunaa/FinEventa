@@ -101,3 +101,9 @@ node_modules/
 api/data/*.csv
 api/data/*.json
 api/data/*.parquet
+
+# Internal / not for the public repo (kept locally, untracked)
+SPRINT.md
+docs/brand.md
+docs/sprint-*-closeout.md
+AGENTS.md
