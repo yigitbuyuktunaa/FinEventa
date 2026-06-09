@@ -54,6 +54,7 @@ coverage.xml
 # OS
 .DS_Store
 Thumbs.db
+.Rhistory
 
 # Secrets / env
 .env
@@ -77,6 +78,9 @@ api/data/*.db
 # Build artifacts
 *.pid
 .kap_backfill_checkpoint.json
+celerybeat-schedule
+celerybeat-schedule.*
+api/celerybeat-schedule
 
 # Claude Code local agent memory (not for VCS)
 .claude/

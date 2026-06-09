@@ -53,7 +53,7 @@ directly into trading systems, backtests, and AI agents.
                                     |
                       AI Enricher (Claude Haiku 4.5)
                       source-aware prompt per adapter
-                      OpenAI GPT-4o-mini as failover
+                      Claude Sonnet 4.6 as failover
                                     |
                         FastAPI REST API  v0.4.0
                     /v1/filings    /v1/kap/notifications
@@ -299,21 +299,25 @@ docker compose up -d
 
 # Tests
 cd api
-pytest tests/unit/                         # fast, no external deps
+export DATABASE_URL=postgresql+asyncpg://finevent:finevent@localhost:5432/finevent
+export REDIS_URL=redis://localhost:6379/0
+export APP_SECRET_KEY=test-secret-key-with-at-least-32-bytes
+pytest tests/unit/                         # fast, external services mocked
 pytest tests/integration/                  # requires Docker stack
 
 # Lint and type-check
-ruff check api/
-mypy api/app/
+ruff check .
+mypy app/
 
 # Smoke test (verifies health, auth, rate-limit headers, multi-source query)
 bash api/scripts/smoke.sh
 ```
 
-This is a monorepo of three independent Python packages, each with its own
-`pyproject.toml` and dependency set: `api/`, `mcp-server/`, and `sdk/`. They are
-installed and tested separately (CI runs a job per package). Run a package's
-tooling from its own directory after an editable install, for example:
+This is a monorepo of independent Python packages plus runnable examples. The
+main installable packages are `api/`, `mcp-server/`, and `sdk/`; `recipes/` and
+`fineventa-eval/` have their own dependency files. CI tests each surface with
+the matching environment. Run a package's tooling from its own directory after
+an editable install, for example:
 
 ```bash
 cd mcp-server && pip install -e ".[dev]" && mypy fineventa_mcp && pytest
@@ -348,7 +352,7 @@ setup guide including migrations, seed data, worker behaviour, and troubleshooti
 |---|---|
 | Sprint 1 -- FastAPI scaffolding, auth, rate limit, AI enrichment | [`docs/sprint-1-closeout.md`](docs/sprint-1-closeout.md) |
 | Sprint 2 -- Hardening, orphan recovery, single-call AI, backfill | [`docs/sprint-2-closeout.md`](docs/sprint-2-closeout.md) |
-| Sprint 3 -- Multi-source: SEC EDGAR, TCMB EVDS, TUIK, /v1/filings | [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md) |
+| Sprint 3 -- Multi-source: SEC EDGAR, TCMB EVDS, /v1/filings | [`docs/sprint-3-closeout.md`](docs/sprint-3-closeout.md) |
 
 ---
 

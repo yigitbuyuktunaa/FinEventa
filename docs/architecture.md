@@ -49,7 +49,7 @@ Three data planes, one API surface:
 
   Anthropic API
   - Single-call structured enrichment
-  - GPT-4o-mini failover (if OPENAI_API_KEY set)
+  - Anthropic-internal failover via AI_FAILOVER_MODEL
 ```
 
 Worker and API are separate processes sharing the same `app/` package.
@@ -418,22 +418,20 @@ cost protection mechanism, not a revenue-critical gate.
 
 1. **Worker single instance.** Beat in same process means no horizontal scale.
    Separate Beat first, then scale workers.
-2. **No application cache.** Hot endpoints hit DB on every request. 60s Redis
-   TTL planned for Sprint 4.
-3. **No WebSocket.** Real-time stream deferred to Sprint 4.
-4. **`/openapi.json` closed in production.** Conditional on `APP_ENV`. Public
-   docs will use Mintlify + OpenAPI export in Sprint 4.
-5. **Offset-only pagination.** Cursor pagination deferred to Sprint 4 for large
+2. **No application cache.** Hot endpoints hit DB on every request. A small Redis
+   TTL cache is still a good future improvement for dashboard-style reads.
+3. **`/openapi.json` closed in production.** Conditional on `APP_ENV`. Public
+   docs should use a committed OpenAPI export or generated docs site.
+4. **Offset-only pagination.** Cursor pagination deferred for large
    historical queries.
 
 ---
 
-## Sprint 4 Roadmap (Planned)
+## Launch Polish Notes
 
-Sprint 4 will add a developer dashboard (webhook subscriptions, usage graphs)
-and a webhook delivery worker. The `/v1/filings` schema and source registry
-contract are stable; new sources plug in as additional adapters. No breaking
-API changes planned.
+The `/v1/filings` schema and source registry contract are stable; new sources plug
+in as additional adapters. Before making the repository public, keep the public
+docs, README, `.env.example`, and smoke-test commands aligned with this architecture.
 
 ---
 

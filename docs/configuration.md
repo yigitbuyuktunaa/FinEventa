@@ -47,13 +47,12 @@ Production has no `.env` file. All secrets come from Railway's secret manager.
 | Var | Default | Description |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | `None` | Claude API key. When absent, enrichment worker marks rows `failed` and logs `missing_api_key`. Worker stays alive. |
-| `OPENAI_API_KEY` | `None` | OpenAI failover key. When Anthropic exhausts retries, falls back to GPT-4o-mini. When absent, Anthropic failure raises `AIUpstreamError`. |
 | `AI_PRIMARY_MODEL` | `claude-haiku-4-5-20251001` | Anthropic model identifier. Must be registered in `app/utils/costs.py MODEL_PRICING_PER_MTOK`; boot fails otherwise. |
+| `AI_FAILOVER_MODEL` | `claude-sonnet-4-6` | Anthropic failover model used when the primary model call fails. Must be registered in `MODEL_PRICING_PER_MTOK`; boot fails otherwise. |
 
 Registered models:
 - `claude-haiku-4-5-20251001` -- $0.80 / $4.00 per MTok input/output
 - `claude-sonnet-4-6` -- $3.00 / $15.00 per MTok input/output
-- `gpt-4o-mini` (failover) -- $0.15 / $0.60 per MTok
 
 To add a model: edit [`api/app/utils/costs.py`](../api/app/utils/costs.py).
 
@@ -143,13 +142,14 @@ ValueError: TCMB_EVDS_API_KEY is required when TCMB_EVDS_ENABLED=true in product
 
 ## Boot Validators
 
-`Settings` has four post-init validators that raise `ValueError` if constraints
+`Settings` has six post-init validators that raise `ValueError` if constraints
 are violated. The app process fails to start if any validator fires.
 
 | Validator | Condition |
 |---|---|
 | `_validate_redis_tls_in_production` | `APP_ENV=production` and `REDIS_URL` does not start with `rediss://` |
 | `_validate_ai_primary_model_registered` | `AI_PRIMARY_MODEL` not in `MODEL_PRICING_PER_MTOK` |
+| `_validate_ai_failover_model_registered` | `AI_FAILOVER_MODEL` not in `MODEL_PRICING_PER_MTOK` |
 | `_validate_internal_admin_token_entropy` | `APP_ENV=production` and `INTERNAL_ADMIN_TOKEN` set but shorter than 32 chars |
 | `_validate_sec_user_agent_in_production` | `APP_ENV=production` and `SEC_EDGAR_ENABLED=true` but `SEC_USER_AGENT` empty |
 | `_validate_tcmb_evds_api_key_in_production` | `APP_ENV=production` and `TCMB_EVDS_ENABLED=true` but `TCMB_EVDS_API_KEY` empty |
@@ -185,7 +185,7 @@ CORS_ALLOWED_ORIGINS=https://finevent.io,https://www.finevent.io
 
 ANTHROPIC_API_KEY=sk-ant-...
 AI_PRIMARY_MODEL=claude-haiku-4-5-20251001
-OPENAI_API_KEY=sk-...
+AI_FAILOVER_MODEL=claude-sonnet-4-6
 
 SENTRY_DSN=https://xxx@sentry.io/project-id
 INTERNAL_ADMIN_TOKEN=<secrets.token_urlsafe(32)>
