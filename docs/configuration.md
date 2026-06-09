@@ -139,12 +139,6 @@ boot raises:
 ValueError: TCMB_EVDS_API_KEY is required when TCMB_EVDS_ENABLED=true in production.
 ```
 
-### TuIK
-
-| Var | Default | Description |
-|---|---|---|
-| `TUIK_ENABLED` | `false` | Enables the TuIK adapter. Sprint 3 placeholder only; `fetch_latest()` always returns `[]`. Real implementation ships in Sprint 4. |
-
 ---
 
 ## Boot Validators
@@ -207,9 +201,6 @@ SEC_USER_AGENT=FinEventa contact@finevent.io
 TCMB_EVDS_ENABLED=true
 TCMB_EVDS_API_KEY=<key from evds2.tcmb.gov.tr>
 TCMB_EVDS_LOOKBACK_DAYS=7
-
-# TuIK (placeholder -- enable only if Sprint 4 is deployed)
-TUIK_ENABLED=false
 
 # Optional email (not required for self-hosting)
 # RESEND_API_KEY=re_...

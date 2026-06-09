@@ -88,13 +88,13 @@ class Company(TimestampMixin, Base):
 class KapNotification(Base):
     """Raw filing notification fetched by an ingestion adapter.
 
-    source identifies the data provider (kap, sec_edgar, tcmb_evds, tuik).
+    source identifies the data provider (kap, sec_edgar, tcmb_evds).
     external_id is the provider-scoped unique identifier for this filing.
     The composite (source, external_id) is the natural dedup key (unique index
     uq_filings_source_external in the DB).
 
     kap_id is retained for KAP-origin rows and is nullable so that non-KAP
-    sources (SEC, TCMB, TuIK) do not need to populate it.
+    sources (SEC, TCMB) do not need to populate it.
     """
 
     __tablename__ = "kap_notifications"
@@ -179,7 +179,7 @@ class KapNotification(Base):
             name="ck_kap_notifications_enrichment_status",
         ),
         CheckConstraint(
-            "source IN ('kap', 'sec_edgar', 'tcmb_evds', 'tuik')",
+            "source IN ('kap', 'sec_edgar', 'tcmb_evds')",
             name="ck_filings_source",
         ),
         Index("idx_kap_ticker_date", "ticker", "published_at"),

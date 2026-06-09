@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "finevent-api"
 version = "0.4.0"
-description = "FinEventa API - Developer-first financial event API (multi-source: KAP, SEC EDGAR, TCMB EVDS, TUIK)"
+description = "FinEventa API - Developer-first financial event API (multi-source: KAP, SEC EDGAR, TCMB EVDS)"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",

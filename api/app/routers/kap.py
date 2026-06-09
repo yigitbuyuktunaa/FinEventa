@@ -124,7 +124,7 @@ async def get_notification(
     """
     row = await KapNotificationRepository(session).get_by_id_with_enrichment(notification_id)
     if row is None or row.source != "kap":
-        # Non-KAP rows (SEC EDGAR, TCMB, TuIK) are not addressable via the
+        # Non-KAP rows (SEC EDGAR, TCMB EVDS) are not addressable via the
         # /v1/kap namespace; return 404 to avoid leaking source details.
         raise NotFoundError(f"Notification {notification_id} not found.")
     return Envelope(data=KapNotificationDetailResponseSchema.model_validate(row))

@@ -52,7 +52,6 @@ _SOURCE_PROMPT_MAP: dict[str, str] = {
     "kap": "enrich_kap_v1",
     "sec_edgar": "enrich_sec_edgar_v1",
     "tcmb_evds": "enrich_tcmb_v1",
-    "tuik": "enrich_tuik_v1",
 }
 
 # Fallback for unknown or absent source values.

@@ -247,10 +247,6 @@ class Settings(BaseSettings):
         default=False,
         description="Reserved for Sprint 3 PR-7 (TCMB EVDS macro indicator adapter).",
     )
-    TUIK_ENABLED: bool = Field(
-        default=False,
-        description="Reserved for Sprint 3 PR-8 (TUIK statistical bulletin placeholder).",
-    )
     SEC_USER_AGENT: str | None = Field(
         default=None,
         description=(

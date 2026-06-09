@@ -12,7 +12,7 @@ Status legend: **Shipped** / **In progress** / **Planned** / **Exploration**
 
 - Core REST API (FastAPI, async, PostgreSQL, Redis).
 - Multi-source ingestion via a pluggable `SourceAdapter`: KAP (BIST), SEC EDGAR
-  (8-K), TCMB EVDS (TR macro). TUIK is auth-locked and deferred.
+  (8-K), TCMB EVDS (TR macro).
 - Bilingual AI enrichment (TR/EN summary, sentiment, category) over a versioned
   prompt system.
 - API key auth (bcrypt), tier-based rate limiting, per-request usage tracking.

@@ -44,7 +44,6 @@ def _make_settings(**overrides: object) -> object:
         "KAP_FIXTURE_MODE": False,
         "SEC_EDGAR_ENABLED": False,
         "TCMB_EVDS_ENABLED": False,
-        "TUIK_ENABLED": False,
         "SEC_USER_AGENT": None,
     }
     base.update(overrides)
