@@ -49,7 +49,7 @@ async def list_filings(
     metadata so the agent can fetch subsequent pages.
 
     Args:
-        source: Data source filter. One of: kap, sec_edgar, tcmb_evds, tuik.
+        source: Data source filter. One of: kap, sec_edgar, tcmb_evds.
         ticker: Company ticker symbol (e.g. "AKBNK"). Case-insensitive -- uppercased automatically.
         category: Filing category. One of: announcement, dividend, corporate_action,
             financial_report, material_event, regulatory, merger_acquisition,
@@ -103,7 +103,7 @@ async def get_latest_filings(
 
     Args:
         limit: Number of results to return (1-50, default 10).
-        source: Data source filter. One of: kap, sec_edgar, tcmb_evds, tuik.
+        source: Data source filter. One of: kap, sec_edgar, tcmb_evds.
         ticker: Company ticker symbol. Case-insensitive -- uppercased automatically.
         category: Filing category filter (see list_filings for valid values).
         include_pending: If true, include filings that are still being processed.
@@ -283,7 +283,6 @@ def sources_reference() -> str:
 | kap | BIST corporate disclosures from kap.org.tr | Self-host only. Commercial redistribution may require MKK (Merkezi Kayit Kurulusu) licensing. Disabled by default; enable with KAP_SCRAPING_ENABLED=true. |
 | sec_edgar | US public company 8-K filings from SEC EDGAR | Enable with SEC_EDGAR_ENABLED=true and SEC_USER_AGENT. |
 | tcmb_evds | Turkish macro indicators from TCMB EVDS | CPI (TUFE), policy rate, USD/TRY exchange rate, FX reserves. Enable with TCMB_EVDS_ENABLED=true and TCMB_EVDS_API_KEY. |
-| tuik | Turkish Statistical Institute data | Placeholder; adapter scaffolded but fetch_latest() returns empty. Planned for a future sprint. |
 
 ## Categories
 

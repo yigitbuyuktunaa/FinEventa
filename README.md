@@ -33,11 +33,11 @@ directly into trading systems, backtests, and AI agents.
 ## Architecture at a Glance
 
 ```
-  SEC EDGAR          TCMB EVDS         KAP (opt-in)       TUIK (placeholder)
-  8-K every minute   hourly macro      30s poll           Sprint 4
+  SEC EDGAR          TCMB EVDS         KAP (opt-in)
+  8-K every minute   hourly macro      30s poll
   weekly seed        indicators        kap.org.tr
-       |                   |                |                    |
-       +-------------------+----------------+--------------------+
+       |                   |                |
+       +-------------------+----------------+
                                     |
                           Source Adapters (SourceAdapter ABC)
                           env flags + credentials gate each adapter
@@ -72,7 +72,6 @@ Worker and API share the same `app/` package (`infra/Dockerfile.worker` vs `infr
 | SEC EDGAR | Live | 8-K atom poll every minute; weekly company refresh (Sunday 04:00 UTC) | Set `SEC_EDGAR_ENABLED=true` and `SEC_USER_AGENT` |
 | TCMB EVDS | Live | Hourly macro poll | Set `TCMB_EVDS_ENABLED=true` and `TCMB_EVDS_API_KEY` |
 | KAP | Live (disabled by default) | 30-second poll | Accesses public data; commercial redistribution may require MKK licensing. You are responsible for your own usage. Enable with `KAP_SCRAPING_ENABLED=true`. |
-| TUIK | Placeholder | Sprint 4 | Adapter scaffolded; `fetch_latest()` returns empty. |
 
 ---
 

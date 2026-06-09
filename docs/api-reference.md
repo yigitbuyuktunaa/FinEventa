@@ -138,7 +138,7 @@ Query params:
 
 | Param | Type | Description |
 |---|---|---|
-| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` \| `tuik` |
+| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` |
 | `ticker` | string | 2-10 chars, `^[A-Z0-9]+$`, auto-uppercased |
 | `filing_type` | string | Source-specific: `8-K`, `macro_indicator`, etc. |
 | `category` | string | One of 9 category values (see taxonomy below) |
@@ -261,7 +261,7 @@ the public schema.
 `source_url` is computed per-source:
 - `kap`: KAP bildirim detail page URL
 - `sec_edgar`: EDGAR archive index URL derived from accession number
-- `tcmb_evds`, `tuik`: empty string (no stable public URL pattern)
+- `tcmb_evds`: empty string (no stable public URL pattern)
 
 Not found: `404 not_found`.
 
@@ -275,7 +275,7 @@ Shape returned by `GET /v1/filings` (list):
 |---|---|---|
 | `id` | int | Internal DB primary key |
 | `kap_id` | string \| null | KAP bildirim ID; null for non-KAP rows |
-| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` \| `tuik` |
+| `source` | string | `kap` \| `sec_edgar` \| `tcmb_evds` |
 | `filing_type` | string \| null | Source-specific: `8-K`, `macro_indicator`, etc. |
 | `external_id` | string | Dedup key within source |
 | `ticker` | string \| null | Ticker symbol |
@@ -355,7 +355,7 @@ Used in the `category` field on enrichment objects and as a filter on list endpo
 | `material_event` | Unexpected material event (includes bankruptcy) |
 | `regulatory` | SPK/SEC penalty, regulatory action, regulation_fd |
 | `merger_acquisition` | M&A announcement, tender offer, acquisition |
-| `macro_data` | Country-level economic data (TCMB EVDS, TuIK) |
+| `macro_data` | Country-level economic data (TCMB EVDS) |
 | `other` | Uncategorizable |
 
 Note: Sprint 2 used 11 category values. Migration 005 consolidated
@@ -394,8 +394,8 @@ Returns the historical reaction distribution for past filings of the same type
 as the requested filing. This is a BASE RATE over sampled past events, NOT a
 prediction or investment advice. The `disclaimer` field is always present.
 
-Reaction data is computed only for `source="sec_edgar"` filings. KAP, TCMB EVDS,
-and TuIK filings return `sample_size=0` with a clear `reason` (still HTTP 200).
+Reaction data is computed only for `source="sec_edgar"` filings. KAP and TCMB EVDS
+filings return `sample_size=0` with a clear `reason` (still HTTP 200).
 
 **Cohort basis selection:** event_subtype (when set) takes priority over category.
 
@@ -579,7 +579,7 @@ Possible `reason` values:
 ## Backward Compatibility: /v1/kap/notifications
 
 The `/v1/kap/notifications/*` namespace is preserved from Sprint 1/2 and returns
-only `source="kap"` rows. It will not return SEC EDGAR, TCMB EVDS, or TuIK data
+only `source="kap"` rows. It will not return SEC EDGAR or TCMB EVDS data
 even if those sources are enabled.
 
 Use `/v1/filings` for multi-source queries. The KAP namespace is kept for

@@ -216,18 +216,6 @@ revision windows:
 railway variables set TCMB_EVDS_LOOKBACK_DAYS=30 --service worker
 ```
 
-### TuIK -- placeholder no-op
-
-TuIK adapter always returns an empty list and logs `tuik_adapter_placeholder`
-on each beat tick. This is expected Sprint 3 behavior. If `TUIK_ENABLED=true`,
-the warning will appear in logs every poll cycle; this is noise, not an error.
-
-Disable if the log noise is disruptive:
-
-```bash
-railway variables set TUIK_ENABLED=false --service worker
-railway restart --service worker
-```
 
 ---
 

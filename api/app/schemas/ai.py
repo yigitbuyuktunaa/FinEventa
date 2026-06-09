@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 # Category v2 (migration 005): 9 values.
 # agm_egm, share_buyback, capital_increase, management_change, related_party
 # are collapsed into corporate_action; fine-grain detail moves to event_subtype.
-# macro_data is new: captures country-level economic data events (TCMB, TuIK).
+# macro_data is new: captures country-level economic data events (TCMB).
 # merger_acquisition is new: was missing from v1 (mapped to 'other' if downgraded).
 KapCategory = Literal[
     "announcement",

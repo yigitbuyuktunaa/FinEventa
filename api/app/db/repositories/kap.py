@@ -47,7 +47,7 @@ class KapNotificationRepository:
         """Return a notification by the (source, external_id) dedup key, or None.
 
         This is the multi-source equivalent of get_by_kap_id. All new adapters
-        (SEC EDGAR, TCMB EVDS, TUIK) use this method; KAP adapter uses it too
+        (SEC EDGAR, TCMB EVDS) use this method; KAP adapter uses it too
         so persist_batch() has a single insert-vs-update detection path.
         """
         stmt = select(KapNotification).where(

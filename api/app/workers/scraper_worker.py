@@ -23,7 +23,6 @@ Environment:
     KAP_SCRAPING_ENABLED      set to "true" to enable the KAP source adapter
     SEC_EDGAR_ENABLED         reserved; adapter ships in Sprint 3 PR-6
     TCMB_EVDS_ENABLED         reserved; adapter ships in Sprint 3 PR-7
-    TUIK_ENABLED              reserved; adapter ships in Sprint 3 PR-8
 """
 
 import argparse

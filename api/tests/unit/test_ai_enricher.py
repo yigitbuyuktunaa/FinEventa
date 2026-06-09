@@ -880,19 +880,6 @@ class TestSourceAwarePromptRouting:
         mock_load.assert_called_once_with("enrich_tcmb_v1.txt")
 
     @pytest.mark.unit
-    async def test_enrich_uses_tuik_prompt_when_source_tuik(self) -> None:
-        # Arrange
-        client = _build_enrich_mock({"category": "macro_data"})
-        enricher = _make_enricher(client)
-
-        # Act
-        with patch.object(enricher, "_load_prompt", wraps=enricher._load_prompt) as mock_load:
-            await enricher.enrich("TUIK istihdam raporu.", source="tuik")
-
-        # Assert
-        mock_load.assert_called_once_with("enrich_tuik_v1.txt")
-
-    @pytest.mark.unit
     async def test_enrich_falls_back_to_generic_when_source_none(self) -> None:
         # Arrange
         client = _build_enrich_mock()
@@ -1024,15 +1011,6 @@ class TestPromptFilesExistAndShapeCorrect:
         assert "macro_data" in text, "TCMB prompt must enforce macro_data category"
         assert "event_subtype" in text, "enrich_tcmb_v1.txt must reference event_subtype"
         assert "{content}" in text, "enrich_tcmb_v1.txt must contain {content} placeholder"
-
-    @pytest.mark.unit
-    def test_tuik_prompt_file_locks_category_to_macro_data(self) -> None:
-        path = _PROMPTS_DIR / "enrich_tuik_v1.txt"
-        assert path.exists(), f"enrich_tuik_v1.txt not found at {path}"
-        text = path.read_text()
-        assert "macro_data" in text, "TUIK prompt must enforce macro_data category"
-        assert "event_subtype" in text, "enrich_tuik_v1.txt must reference event_subtype"
-        assert "{content}" in text, "enrich_tuik_v1.txt must contain {content} placeholder"
 
     @pytest.mark.unit
     def test_generic_prompt_file_exists_and_has_required_structure(self) -> None:

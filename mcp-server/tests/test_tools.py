@@ -335,7 +335,7 @@ async def test_get_filing_classify_done() -> None:
 # sources_reference resource tests
 # ---------------------------------------------------------------------------
 
-_EXPECTED_SOURCES = ["kap", "sec_edgar", "tcmb_evds", "tuik"]
+_EXPECTED_SOURCES = ["kap", "sec_edgar", "tcmb_evds"]
 _EXPECTED_CATEGORIES = [
     "announcement",
     "dividend",

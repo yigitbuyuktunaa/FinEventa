@@ -55,7 +55,6 @@ def _make_settings(**overrides: object) -> object:
         "KAP_FIXTURE_MODE": False,
         "SEC_EDGAR_ENABLED": False,
         "TCMB_EVDS_ENABLED": False,
-        "TUIK_ENABLED": False,
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[call-arg]
@@ -80,7 +79,6 @@ async def test_worker_idle_when_no_adapters_enabled(
     monkeypatch.setenv("KAP_FIXTURE_MODE", "false")
     monkeypatch.setenv("SEC_EDGAR_ENABLED", "false")
     monkeypatch.setenv("TCMB_EVDS_ENABLED", "false")
-    monkeypatch.setenv("TUIK_ENABLED", "false")
 
     idle_logged: list[str] = []
 
@@ -293,66 +291,6 @@ async def test_worker_logs_error_when_tcmb_evds_enabled_without_api_key(
     )
 
     get_settings.cache_clear()
-
-
-# ---------------------------------------------------------------------------
-# TUiK adapter registers and emits placeholder warning; no rows inserted
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.integration
-async def test_worker_registers_tuik_adapter_when_enabled(
-    db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """TUIK_ENABLED=true registers TuikAdapter; worker stays idle (no rows inserted)
-    because the placeholder returns empty."""
-    from app.config import get_settings
-
-    get_settings.cache_clear()
-
-    settings = _make_settings(
-        TUIK_ENABLED=True,
-        KAP_SCRAPING_ENABLED=False,
-        KAP_FIXTURE_MODE=False,
-        SEC_EDGAR_ENABLED=False,
-        TCMB_EVDS_ENABLED=False,
-    )
-    monkeypatch.setattr("app.workers.scraper_worker.get_settings", lambda: settings)
-    monkeypatch.setattr("app.workers.scraper_worker._resolve_fixture_dir", lambda: None)
-
-    placeholder_warnings: list[str] = []
-
-    class _CapturingLogger:
-        def warning(self, event: str, **_kwargs: object) -> None:
-            placeholder_warnings.append(event)
-
-        def info(self, *_a: object, **_kw: object) -> None:
-            pass
-
-        def error(self, *_a: object, **_kw: object) -> None:
-            pass
-
-    monkeypatch.setattr("app.services.sources.tuik.logger", _CapturingLogger())
-    monkeypatch.setattr("app.workers.scraper_worker.get_logger", lambda _: _CapturingLogger())
-
-    from collections.abc import AsyncIterator
-    from contextlib import asynccontextmanager
-
-    @asynccontextmanager
-    async def _fake_session_factory() -> AsyncIterator[AsyncSession]:
-        yield db_session
-
-    monkeypatch.setattr("app.workers.scraper_worker.AsyncSessionFactory", _fake_session_factory)
-
-    from app.workers.scraper_worker import run_polling_loop
-
-    await run_polling_loop(interval_seconds=0, max_iterations=1)
-
-    # Assert -- placeholder warning was emitted (adapter ran)
-    assert "tuik_adapter_placeholder" in placeholder_warnings, (
-        f"Expected tuik_adapter_placeholder in {placeholder_warnings}"
-    )
 
     # Assert -- no rows inserted (placeholder returns empty)
     result = await db_session.execute(select(KapNotification))

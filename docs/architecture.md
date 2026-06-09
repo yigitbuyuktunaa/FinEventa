@@ -101,7 +101,7 @@ class `persist_batch()` handles upsert via `(source, external_id)` dedup.
 ```python
 @dataclass(frozen=True)
 class ParsedFiling:
-    source: str          # 'kap' | 'sec_edgar' | 'tcmb_evds' | 'tuik'
+    source: str          # 'kap' | 'sec_edgar' | 'tcmb_evds'
     external_id: str     # unique within source; upsert dedup key
     ticker: str | None
     subject: str | None
@@ -129,8 +129,6 @@ Adapter enable logic (in priority order):
 3. `SEC_EDGAR_ENABLED=true` requires `SEC_USER_AGENT` to be non-empty. If missing,
    the adapter is skipped with an error log (not a crash).
 4. `TCMB_EVDS_ENABLED=true` requires `TCMB_EVDS_API_KEY`. Same skip-with-log behavior.
-5. `TUIK_ENABLED=true` registers TuikAdapter. It always returns an empty list
-   (Sprint 4 placeholder).
 
 ---
 
@@ -182,14 +180,6 @@ Adapter enable logic (in priority order):
 - **Lookback window:** `TCMB_EVDS_LOOKBACK_DAYS` (default 7). Extended lookback
   catches revisions for monthly/weekly series.
 
-### TuIK
-
-- **File:** `api/app/services/sources/tuik.py`
-- **HTTP pattern:** none (Sprint 3 placeholder)
-- **external_id shape:** not yet defined
-- **Behavior:** `fetch_latest()` returns `[]` and logs a warning. Registered in
-  the registry when `TUIK_ENABLED=true` but produces no data.
-- **Sprint 4:** real TuIK open-data API integration.
 
 ---
 
@@ -287,7 +277,6 @@ The `AIEnricher` selects a prompt based on the filing's `source` field:
 | `kap` | `api/app/prompts/enrich_kap_v1.txt` |
 | `sec_edgar` | `api/app/prompts/enrich_sec_edgar_v1.txt` |
 | `tcmb_evds` | `api/app/prompts/enrich_tcmb_v1.txt` |
-| `tuik` | `api/app/prompts/enrich_tuik_v1.txt` |
 | (unknown/fallback) | `api/app/prompts/enrich_generic_v1.txt` |
 
 The prompt receives `source`, `filing_type`, and `content`. The AI returns a
@@ -303,7 +292,7 @@ financial_report   quarterly/annual results, financial statements
 material_event     unexpected material event (bankruptcy included)
 regulatory         SPK/SEC penalty, regulatory action, regulation_fd
 merger_acquisition M&A announcement, tender offer, acquisition
-macro_data         country-level economic data (TCMB, TuIK)
+macro_data         country-level economic data (TCMB)
 other              uncategorizable
 ```
 
@@ -359,7 +348,7 @@ equivalents) reflect the enrichment state machine as HTTP:
 `kap_notifications` gained three columns in migration 005:
 
 - `source VARCHAR(20) NOT NULL DEFAULT 'kap'` -- CHECK constraint enforces
-  `('kap', 'sec_edgar', 'tcmb_evds', 'tuik')`
+  `('kap', 'sec_edgar', 'tcmb_evds')`
 - `filing_type VARCHAR(50)` -- source-specific free text (`'8-K'`,
   `'macro_indicator'`, etc.)
 - `external_id VARCHAR(100) NOT NULL` -- unique within source; replaces
@@ -441,10 +430,10 @@ cost protection mechanism, not a revenue-critical gate.
 
 ## Sprint 4 Roadmap (Planned)
 
-Sprint 4 will add the TuIK real HTTP implementation, a developer dashboard
-(webhook subscriptions, usage graphs), and a webhook delivery worker. The
-`/v1/filings` schema and source registry contract are stable; TuIK simply
-plugs in as a fifth adapter. No breaking API changes planned.
+Sprint 4 will add a developer dashboard (webhook subscriptions, usage graphs)
+and a webhook delivery worker. The `/v1/filings` schema and source registry
+contract are stable; new sources plug in as additional adapters. No breaking
+API changes planned.
 
 ---
 

@@ -16,7 +16,6 @@ from app.config import Settings
 from app.services.sources.kap import KapAdapter
 from app.services.sources.registry import SourceRegistry, get_registry
 from app.services.sources.sec_edgar import SecEdgarAdapter
-from app.services.sources.tuik import TuikAdapter
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -34,7 +33,6 @@ def _make_settings(**overrides: object) -> Settings:
         "SEC_EDGAR_ENABLED": False,
         "SEC_USER_AGENT": None,
         "TCMB_EVDS_ENABLED": False,
-        "TUIK_ENABLED": False,
     }
     base.update(overrides)
     return Settings(**base)  # type: ignore[call-arg]
@@ -217,33 +215,6 @@ def test_registry_logs_error_when_tcmb_enabled_without_api_key(
     assert any(call["event"] == "tcmb_evds_api_key_missing" for call in error_calls), (
         f"Expected tcmb_evds_api_key_missing error, got: {error_calls}"
     )
-    assert registry.enabled_adapters() == []
-
-
-@pytest.mark.unit
-def test_registry_includes_tuik_adapter_when_tuik_enabled() -> None:
-    # Arrange -- TUIK_ENABLED=True; placeholder adapter requires no credentials.
-    settings = _make_settings(TUIK_ENABLED=True)
-
-    # Act
-    registry = _make_registry(settings)
-    adapters = registry.enabled_adapters()
-
-    # Assert -- TuikAdapter registered with correct name
-    assert len(adapters) == 1
-    assert isinstance(adapters[0], TuikAdapter)
-    assert adapters[0].name == "tuik"
-
-
-@pytest.mark.unit
-def test_registry_no_tuik_in_adapters_when_tuik_disabled() -> None:
-    # Arrange -- TUIK_ENABLED=False (default)
-    settings = _make_settings(TUIK_ENABLED=False)
-
-    # Act
-    registry = _make_registry(settings)
-
-    # Assert -- no adapter registered
     assert registry.enabled_adapters() == []
 
 

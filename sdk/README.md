@@ -79,7 +79,7 @@ Both `FineventaClient` and `AsyncFineventaClient` expose the same surface
 
 | Param | Type | Notes |
 |---|---|---|
-| `source` | str | kap, sec_edgar, tcmb_evds, tuik |
+| `source` | str | kap, sec_edgar, tcmb_evds |
 | `ticker` | str | uppercased automatically |
 | `filing_type` | str | provider-specific |
 | `category` | str | announcement, dividend, corporate_action, financial_report, material_event, regulatory, merger_acquisition, macro_data, other |

@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 class ParsedFiling:
     """Source-agnostic representation of a single filing/disclosure/indicator."""
 
-    source: str  # 'kap', 'sec_edgar', 'tcmb_evds', 'tuik'
+    source: str  # 'kap', 'sec_edgar', 'tcmb_evds'
     external_id: str  # unique within (source); upsert dedup key
     ticker: str | None
     subject: str | None
@@ -68,7 +68,7 @@ class SourcePersistResult:
 
 
 class SourceAdapter(ABC):
-    """Abstract base for source adapters (KAP, SEC EDGAR, TCMB EVDS, TUIK)."""
+    """Abstract base for source adapters (KAP, SEC EDGAR, TCMB EVDS)."""
 
     # Registry key. Subclasses set this as a class attribute.
     name: ClassVar[str]

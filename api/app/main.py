@@ -72,7 +72,7 @@ app = FastAPI(
     title="FinEventa API",
     description=(
         "Developer-first financial event API. Multi-source ingestion: KAP (BIST), "
-        "SEC EDGAR (US), TCMB EVDS (TR macro), TUIK (TR statistics). "
+        "SEC EDGAR (US), TCMB EVDS (TR macro). "
         "Bilingual AI enrichment (TR/EN summary, sentiment, category). "
         "Bu API yatirim tavsiyesi vermez."
     ),

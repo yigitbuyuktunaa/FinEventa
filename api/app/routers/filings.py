@@ -40,7 +40,7 @@ from app.services.historical_context import build_historical_context
 router = APIRouter(prefix="/filings", tags=["filings"])
 
 # Source values accepted by this router.
-_FilingSource = Literal["kap", "sec_edgar", "tcmb_evds", "tuik"]
+_FilingSource = Literal["kap", "sec_edgar", "tcmb_evds"]
 
 
 def _normalize_ticker(ticker: str | None) -> str | None:
@@ -280,7 +280,7 @@ async def get_filing_historical_context(
     non-predictive nature explicit.
 
     Cohort basis selection: event_subtype (when set) > category > none.
-    Reaction data exists only for SEC EDGAR filings; KAP/TCMB/TUIK filings
+    Reaction data exists only for SEC EDGAR filings; KAP/TCMB filings
     return sample_size=0 with a clear reason (200, not an error).
 
     Returns 404 when filing_id does not exist.
