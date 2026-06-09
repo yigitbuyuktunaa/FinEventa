@@ -1,6 +1,6 @@
 """Global exception handlers that emit the standard JSON error envelope.
 
-CLAUDE.md 5.1 mandates the shape:
+The public API contract mandates the shape:
 
     {
       "error": {

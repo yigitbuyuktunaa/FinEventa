@@ -33,7 +33,7 @@ async def test_list_filings_returns_all_sources_by_default(
 ) -> None:
     # Arrange -- 3 KAP + 2 SEC rows seeded
     full_key, _ = seeded_api_key
-    # Envelope assertion: disclaimer must be present per CLAUDE.md 5.1.
+    # Envelope assertion: disclaimer must be present in public API responses.
     # Single check at the top covers the contract for this endpoint family.
 
     # Act

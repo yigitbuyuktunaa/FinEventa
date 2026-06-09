@@ -161,8 +161,8 @@ async def _create_key(args: argparse.Namespace) -> int:
 
     # --- Print the plaintext key to stdout ONCE. ---
     # print() is deliberately used here, not structlog: this is user-facing CLI
-    # output meant to be copy-pasted. The CLAUDE.md "no print in production"
-    # rule targets application server code; CLIs are the canonical exception.
+    # output meant to be copy-pasted. The production "no print logging" rule
+    # targets application server code; CLIs are the canonical exception.
     # The key must NOT be passed to any logger call (would appear in log files).
     print("")
     print("=== API KEY CREATED ===")

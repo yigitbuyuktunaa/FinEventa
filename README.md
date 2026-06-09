@@ -101,14 +101,21 @@ curl http://localhost:8000/v1/health
 curl -H "Authorization: Bearer <KEY>" http://localhost:8000/v1/filings/latest
 ```
 
-Sources are off by default. To start ingesting, enable one in `.env` and restart:
+Sources are off by default. To start ingesting, enable one in `.env`:
 
 ```bash
-# SEC EDGAR (US 8-K filings) -- needs a User-Agent per SEC policy
+# .env -- SEC EDGAR (US 8-K filings); needs a User-Agent per SEC policy
 SEC_EDGAR_ENABLED=true
 SEC_USER_AGENT="YourApp you@example.com"
+```
 
-# Then seed the full company list so filings resolve to tickers
+Recreate the containers so the new `.env` is loaded (a plain `restart` does not
+reload env vars), then seed the company list:
+
+```bash
+docker compose up -d --force-recreate api worker
+
+# Seed the full company list so filings resolve to tickers
 # (required for ticker filtering and historical-context):
 docker compose exec api python -m scripts.seed_sec_companies
 ```

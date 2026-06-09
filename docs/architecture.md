@@ -443,4 +443,4 @@ docs, README, `.env.example`, and smoke-test commands aligned with this architec
 - [`api/app/workers/celery_app.py`](../api/app/workers/celery_app.py) -- beat schedule
 - [`api/app/workers/ai_worker.py`](../api/app/workers/ai_worker.py) -- enrichment task
 - [`api/app/schemas/ai.py`](../api/app/schemas/ai.py) -- KapCategory + EventSubtype Literals
-- [`CLAUDE.md`](../CLAUDE.md) -- code style and architecture rules
+- [`CONTRIBUTING.md`](../CONTRIBUTING.md) -- contribution workflow and PR conventions

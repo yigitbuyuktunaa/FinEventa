@@ -86,7 +86,6 @@ jobs:
       APP_SECRET_KEY: ci-secret-key-not-for-production
       # AI keys are intentionally empty; tests mock all AI calls
       ANTHROPIC_API_KEY: ""
-      OPENAI_API_KEY: ""
       SENTRY_DSN: ""
 
     steps:

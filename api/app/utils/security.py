@@ -1,6 +1,6 @@
 """bcrypt hashing utilities for API keys.
 
-CLAUDE.md 6.1 dictates cost factor 12. Both functions are constant-time
+Project security policy uses bcrypt cost factor 12. Both functions are constant-time
 (bcrypt.checkpw is constant-time by design).
 
 Password hashing (hash_password / verify_password) is intentionally absent --
@@ -16,7 +16,7 @@ BCRYPT_MAX_INPUT_BYTES: int = 72
 def hash_api_key(plain_key: str) -> str:
     """Return a bcrypt hash of the plaintext key.
 
-    Cost factor 12 per CLAUDE.md 6.1. Output is the standard 60-char
+    Cost factor 12. Output is the standard 60-char
     bcrypt format string suitable for storage in ApiKey.key_hash.
 
     Args:

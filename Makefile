@@ -3,7 +3,7 @@
 # Default target
 help:
 	@echo ""
-	@echo "BorsaData API -- Make targets"
+	@echo "FinEventa API -- Make targets"
 	@echo ""
 	@echo "  up        Start all services (postgres, redis, api, worker)"
 	@echo "  down      Stop and remove containers"

@@ -3,7 +3,7 @@
 # Verifies docker compose stack health + KAP fixture ingest + /v1/health response.
 #
 # Usage:
-#   cd /path/to/BorsaData
+#   cd /path/to/borsadata
 #   bash api/scripts/smoke.sh
 #
 # Environment variables:
