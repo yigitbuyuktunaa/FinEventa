@@ -612,7 +612,7 @@ curl http://localhost:8000/v1/health
 ```json
 {
   "status": "ok",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "environment": "development",
   "dependencies": {
     "postgres": { "status": "ok", "detail": null },

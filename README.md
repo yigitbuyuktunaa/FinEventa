@@ -10,6 +10,14 @@ enrichment, and first-class MCP + Python SDK access.
 
 ---
 
+## What to Try First
+
+- Run the local API and inspect `GET /v1/filings/latest`.
+- Connect Claude Desktop or Cursor through the MCP server in `mcp-server/`.
+- Stream new filings with the Python SDK or try the Telegram/RAG recipes.
+
+---
+
 ## What It Does
 
 FinEventa ingests financial disclosures and macro data from multiple sources and
@@ -35,33 +43,29 @@ directly into trading systems, backtests, and AI agents.
 
 ## Architecture at a Glance
 
-```
-  SEC EDGAR          TCMB EVDS         KAP (opt-in)
-  8-K every minute   hourly macro      30s poll
-  weekly seed        indicators        kap.org.tr
-       |                   |                |
-       +-------------------+----------------+
-                                    |
-                          Source Adapters (SourceAdapter ABC)
-                          env flags + credentials gate each adapter
-                                    |
-                            Source Registry
-                                    |
-                         Celery Worker + Beat
-                        (at-least-once delivery)
-                                    |
-                           PostgreSQL 16
-                   (filings, enrichments, companies,
-                    users, api_keys)
-                                    |
-                      AI Enricher (Claude Haiku 4.5)
-                      source-aware prompt per adapter
-                      Claude Sonnet 4.6 as failover
-                                    |
-                        FastAPI REST API  v0.4.0
-                    /v1/filings    /v1/kap/notifications
-                                    |
-                    HTTP clients -- Authorization: Bearer <KEY>
+```mermaid
+flowchart TB
+    sec["SEC EDGAR<br/>8-K atom feed"]
+    tcmb["TCMB EVDS<br/>macro indicators"]
+    kap["KAP opt-in<br/>BIST disclosures"]
+
+    sec --> adapters["Source Adapters<br/>env gated credentials"]
+    tcmb --> adapters
+    kap --> adapters
+
+    adapters --> registry["Source Registry"]
+    registry --> worker["Celery Worker + Beat<br/>at-least-once ingest"]
+    worker --> db[("PostgreSQL 16<br/>filings, enrichments, companies")]
+    worker --> ai["AI Enricher<br/>Claude Haiku primary<br/>Claude Sonnet failover"]
+    ai --> db
+
+    db --> api["FastAPI REST API v0.5.0<br/>/v1/filings + legacy KAP routes"]
+    api --> sdk["Python SDK"]
+    api --> mcp["MCP Server"]
+    api --> ws["WebSocket Stream"]
+    sdk --> users["AI agents, quant tools, recipes"]
+    mcp --> users
+    ws --> users
 ```
 
 Worker and API share the same `app/` package (`infra/Dockerfile.worker` vs `infra/Dockerfile.api`).
