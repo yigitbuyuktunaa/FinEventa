@@ -18,7 +18,7 @@ from app.utils.security import BCRYPT_COST_FACTOR, hash_api_key, verify_api_key
 @pytest.mark.unit
 def test_hash_api_key_returns_bcrypt_format() -> None:
     # Arrange
-    plain = "bdt_live_abc123xyz"
+    plain = "fev_live_abc123xyz"
 
     # Act
     result = hash_api_key(plain)
@@ -31,7 +31,7 @@ def test_hash_api_key_returns_bcrypt_format() -> None:
 @pytest.mark.unit
 def test_hash_api_key_uses_cost_factor_12() -> None:
     # Arrange
-    plain = "bdt_live_abc123xyz"
+    plain = "fev_live_abc123xyz"
 
     # Act
     result = hash_api_key(plain)
@@ -47,7 +47,7 @@ def test_hash_api_key_uses_cost_factor_12() -> None:
 @pytest.mark.unit
 def test_hash_api_key_produces_different_hashes_for_same_input() -> None:
     # Arrange
-    plain = "bdt_live_abc123xyz"
+    plain = "fev_live_abc123xyz"
 
     # Act -- bcrypt generates a fresh random salt each call
     hash1 = hash_api_key(plain)
@@ -72,7 +72,7 @@ def test_hash_api_key_raises_value_error_when_plain_key_is_empty() -> None:
 @pytest.mark.unit
 def test_verify_api_key_returns_true_for_correct_key() -> None:
     # Arrange
-    plain = "bdt_live_abc123xyz"
+    plain = "fev_live_abc123xyz"
     hashed = hash_api_key(plain)
 
     # Act
@@ -85,8 +85,8 @@ def test_verify_api_key_returns_true_for_correct_key() -> None:
 @pytest.mark.unit
 def test_verify_api_key_returns_false_for_wrong_key() -> None:
     # Arrange
-    plain = "bdt_live_abc123xyz"
-    wrong = "bdt_live_wrongkey!"
+    plain = "fev_live_abc123xyz"
+    wrong = "fev_live_wrongkey!"
     hashed = hash_api_key(plain)
 
     # Act
@@ -99,7 +99,7 @@ def test_verify_api_key_returns_false_for_wrong_key() -> None:
 @pytest.mark.unit
 def test_verify_api_key_returns_false_for_malformed_hash() -> None:
     # Arrange -- a string that is not a valid bcrypt hash
-    plain = "bdt_live_abc123xyz"
+    plain = "fev_live_abc123xyz"
     malformed = "not-a-bcrypt-hash"
 
     # Act -- must return False, not raise
@@ -112,7 +112,7 @@ def test_verify_api_key_returns_false_for_malformed_hash() -> None:
 @pytest.mark.unit
 def test_verify_api_key_returns_false_when_plain_key_is_empty() -> None:
     # Arrange
-    hashed = hash_api_key("bdt_live_abc123xyz")
+    hashed = hash_api_key("fev_live_abc123xyz")
 
     # Act
     result = verify_api_key("", hashed)
@@ -124,7 +124,7 @@ def test_verify_api_key_returns_false_when_plain_key_is_empty() -> None:
 @pytest.mark.unit
 def test_verify_api_key_returns_false_when_hashed_is_empty() -> None:
     # Act
-    result = verify_api_key("bdt_live_abc123xyz", "")
+    result = verify_api_key("fev_live_abc123xyz", "")
 
     # Assert
     assert result is False
@@ -133,7 +133,7 @@ def test_verify_api_key_returns_false_when_hashed_is_empty() -> None:
 @pytest.mark.unit
 def test_verify_api_key_handles_unicode_in_plain_key() -> None:
     # Arrange -- non-ASCII characters in the key (edge case, should round-trip cleanly)
-    plain = "bdt_live_turkçeşıkey"
+    plain = "fev_live_turkçeşıkey"
     hashed = hash_api_key(plain)
 
     # Act

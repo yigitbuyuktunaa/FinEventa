@@ -88,7 +88,7 @@ async def test_exceeds_minute_limit_returns_429_with_retry_after(
     assert int(last_response.headers["Retry-After"]) > 0
     # Regression: 429 must also carry the standard X-RateLimit-* triplet so
     # clients can render "0 of N remaining, resets at T" without a separate
-    # success request. Header set is emitted via BorsaDataError.headers.
+    # success request. Header set is emitted via FinEventaError.headers.
     assert "X-RateLimit-Limit" in last_response.headers
     assert last_response.headers["X-RateLimit-Remaining"] == "0"
     assert int(last_response.headers["X-RateLimit-Reset"]) > 0

@@ -57,13 +57,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: borsadata
-          POSTGRES_PASSWORD: borsadata
-          POSTGRES_DB: borsadata_test
+          POSTGRES_USER: fineventa
+          POSTGRES_PASSWORD: fineventa
+          POSTGRES_DB: fineventa_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U borsadata -d borsadata_test"
+          --health-cmd "pg_isready -U fineventa -d fineventa_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -79,8 +79,8 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test
-      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata_test
+      DATABASE_URL: postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa_test
+      DATABASE_URL_SYNC: postgresql+psycopg2://fineventa:fineventa@localhost:5432/fineventa_test
       REDIS_URL: redis://localhost:6379/0
       APP_ENV: test
       APP_SECRET_KEY: ci-secret-key-not-for-production

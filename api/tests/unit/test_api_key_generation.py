@@ -15,12 +15,12 @@ from app.utils.api_key_generation import (
     generate_api_key,
 )
 
-# bdt_live_ (9 chars) + secrets.token_urlsafe(32) (43 chars) = 52 chars exactly.
+# fev_live_ (9 chars) + secrets.token_urlsafe(32) (43 chars) = 52 chars exactly.
 # This is an exact-equality check, not a floor: any deviation is a regression.
 _FULL_KEY_LENGTH = 52
 
 # URL-safe base64 alphabet plus underscores (token_urlsafe output) and the
-# literal underscores in the "bdt_live_" / "bdt_test_" prefix segments.
+# literal underscores in the "fev_live_" / "fev_test_" prefix segments.
 _URL_SAFE_PATTERN = re.compile(r"^[A-Za-z0-9_\-]+$")
 
 
@@ -44,7 +44,7 @@ def test_generate_api_key_default_env_is_live() -> None:
 
 
 @pytest.mark.unit
-def test_generate_api_key_starts_with_bdt_live_prefix() -> None:
+def test_generate_api_key_starts_with_fev_live_prefix() -> None:
     # Act
     full, _ = generate_api_key("live")
 
@@ -53,7 +53,7 @@ def test_generate_api_key_starts_with_bdt_live_prefix() -> None:
 
 
 @pytest.mark.unit
-def test_generate_api_key_starts_with_bdt_test_prefix_when_env_is_test() -> None:
+def test_generate_api_key_starts_with_fev_test_prefix_when_env_is_test() -> None:
     # Act
     full, _ = generate_api_key("test")
 
@@ -140,7 +140,7 @@ def test_generate_api_key_random_part_provides_at_least_200_bits_entropy() -> No
     # Act
     full, _ = generate_api_key("live")
 
-    # The random part follows "bdt_live_" (9 chars) or "bdt_test_" (9 chars).
+    # The random part follows "fev_live_" (9 chars) or "fev_test_" (9 chars).
     random_part = full[len(f"{PRODUCT_PREFIX}_live_") :]
 
     # 43 base64url chars * 6 bits/char = 258 bits >= 200 bits

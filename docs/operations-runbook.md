@@ -68,7 +68,7 @@ Docker check and then verifies the following:
 7. `/v1/usage` returns `{"period": "today_utc"}`
 
 ```bash
-BASE=https://api.finevent.io KEY=bdt_live_xxx_smoke ./api/scripts/smoke.sh
+BASE=https://api.finevent.io KEY=fev_live_xxx_smoke ./api/scripts/smoke.sh
 ```
 
 Note: `api/scripts/smoke.sh` is created in Sprint 3 PR-9. If the file does not
@@ -78,7 +78,7 @@ exist, use the manual curl set in the section below.
 
 ```bash
 BASE=https://api.finevent.io
-KEY=bdt_live_xxx
+KEY=fev_live_xxx
 
 # Health
 curl -s $BASE/v1/health | jq '.status'

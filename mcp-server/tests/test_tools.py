@@ -25,7 +25,7 @@ from fineventa_mcp.server import (
     sources_reference,
 )
 
-_FAKE_KEY = "bdt_test_tool_key"
+_FAKE_KEY = "fev_test_tool_key"
 _BASE_URL = "http://localhost:8000"
 
 # ---------------------------------------------------------------------------

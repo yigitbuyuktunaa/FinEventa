@@ -3,7 +3,7 @@
 # Verifies docker compose stack health + KAP fixture ingest + /v1/health response.
 #
 # Usage:
-#   cd /path/to/borsadata
+#   cd /path/to/FinEventa
 #   bash api/scripts/smoke.sh
 #
 # Environment variables:
@@ -176,7 +176,7 @@ if [ -n "${SMOKE_API_KEY}" ]; then
   _pass "GET /v1/kap/notifications returned 200 (legacy compat check)."
 else
   _info "SMOKE_API_KEY not set -- skipping /v1/filings/latest and /v1/kap/notifications checks."
-  _info "To run full auth checks: SMOKE_API_KEY=bdt_live_... bash api/scripts/smoke.sh"
+  _info "To run full auth checks: SMOKE_API_KEY=fev_live_... bash api/scripts/smoke.sh"
 fi
 
 # ---------------------------------------------------------------------------

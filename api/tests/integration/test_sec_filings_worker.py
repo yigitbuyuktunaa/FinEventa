@@ -163,7 +163,7 @@ async def test_poll_ingests_8k_filings_when_fixture_mode(
 
     get_settings.cache_clear()
 
-    fake_user_agent = "BorsaDataTest contact@borsadata.io"
+    fake_user_agent = "FineventaTest contact@fineventa.io"
     settings = _make_settings(
         SEC_EDGAR_ENABLED=True,
         SEC_USER_AGENT=fake_user_agent,

@@ -22,8 +22,8 @@ from app.utils.api_key_generation import KEY_PREFIX_LENGTH
 # ---------------------------------------------------------------------------
 
 _VALID_PREFIX_LENGTH = KEY_PREFIX_LENGTH  # derived, not hardcoded
-_VALID_FULL_KEY = "bdt_live_AAAAAAA_secret_part_goes_here"
-_VALID_PREFIX = _VALID_FULL_KEY[:_VALID_PREFIX_LENGTH]  # "bdt_live_AAAAAAA"
+_VALID_FULL_KEY = "fev_live_AAAAAAA_secret_part_goes_here"
+_VALID_PREFIX = _VALID_FULL_KEY[:_VALID_PREFIX_LENGTH]  # "fev_live_AAAAAAA"
 
 
 def _make_request(headers: dict[str, str]) -> Request:
@@ -56,7 +56,7 @@ def _make_api_key_mock(
 def _make_user_mock(
     *,
     id: int = 1,
-    email: str = "user@borsadata.io",
+    email: str = "user@fineventa.io",
     status: str = "active",
 ) -> MagicMock:
     user = MagicMock()
@@ -152,7 +152,7 @@ async def test_empty_token_after_bearer_raises_invalid_api_key() -> None:
 
 
 @pytest.mark.unit
-async def test_token_without_bdt_prefix_skips_db_lookup_and_raises() -> None:
+async def test_token_without_known_product_prefix_skips_db_lookup_and_raises() -> None:
     # Arrange -- valid length but wrong product prefix
     headers = {"authorization": "Bearer sk_live_AAAAAAAAAAAAAAAA_extra_stuff_here"}
 
@@ -173,8 +173,8 @@ async def test_token_without_bdt_prefix_skips_db_lookup_and_raises() -> None:
 
 @pytest.mark.unit
 async def test_token_too_short_skips_db_lookup_and_raises() -> None:
-    # Arrange -- starts with "bdt_" but is only 7 chars (< 16 required)
-    short_key = "bdt_xxx"
+    # Arrange -- starts with "fev_" but is only 7 chars (< 16 required)
+    short_key = "fev_xxx"
     headers = {"authorization": f"Bearer {short_key}"}
 
     with (
@@ -207,6 +207,22 @@ async def test_unknown_key_prefix_raises_invalid_api_key() -> None:
 
 
 @pytest.mark.unit
+async def test_legacy_bdt_key_prefix_still_authenticates() -> None:
+    # Arrange -- pre-rename self-hosted installs may already have bdt_* keys.
+    legacy_full_key = "bdt_live_AAAAAAA_secret_part_goes_here"
+    legacy_prefix = legacy_full_key[:_VALID_PREFIX_LENGTH]
+    api_key = _make_api_key_mock(key_prefix=legacy_prefix)
+    user = _make_user_mock()
+    headers = {"authorization": f"Bearer {legacy_full_key}"}
+
+    # Act
+    ctx = await _call(headers, api_key_row=api_key, user_row=user)
+
+    # Assert
+    assert ctx.key_prefix == legacy_prefix
+
+
+@pytest.mark.unit
 async def test_correct_prefix_wrong_secret_raises_invalid_api_key() -> None:
     # Arrange -- key found by prefix, but bcrypt verify fails
     api_key = _make_api_key_mock()
@@ -226,7 +242,7 @@ async def test_correct_prefix_wrong_secret_raises_invalid_api_key() -> None:
 async def test_valid_key_attaches_auth_context_to_request_state() -> None:
     # Arrange
     api_key = _make_api_key_mock(id=42, key_prefix=_VALID_PREFIX, tier="hobby", user_id=7)
-    user = _make_user_mock(id=7, email="alice@borsadata.io", status="active")
+    user = _make_user_mock(id=7, email="alice@fineventa.io", status="active")
     headers = {"authorization": f"Bearer {_VALID_FULL_KEY}"}
     request = _make_request(headers)
     session_mock = AsyncMock()
@@ -248,7 +264,7 @@ async def test_valid_key_attaches_auth_context_to_request_state() -> None:
     assert ctx.key_prefix == _VALID_PREFIX
     assert ctx.tier == "hobby"
     assert ctx.user_id == 7
-    assert ctx.user_email == "alice@borsadata.io"
+    assert ctx.user_email == "alice@fineventa.io"
     assert ctx.user_status == "active"
     # Must also be stored on request.state
     assert request.state.auth is ctx
@@ -324,8 +340,8 @@ async def test_last_used_at_updated_and_session_committed_on_successful_auth() -
 async def test_token_exceeds_max_length_raises_invalid_api_key() -> None:
     """A token longer than _MAX_TOKEN_LENGTH must be rejected before hashing."""
     # Arrange: build a token that passes the format guard but exceeds the cap.
-    # "bdt_live_" (9) + 200 "a"s = 209 chars, well above the 128-char limit.
-    long_token = "bdt_live_" + "a" * 200
+    # "fev_live_" (9) + 200 "a"s = 209 chars, well above the 128-char limit.
+    long_token = "fev_live_" + "a" * 200
     headers = {"Authorization": f"Bearer {long_token}"}
     session_mock = AsyncMock()
 

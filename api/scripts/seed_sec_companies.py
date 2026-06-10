@@ -19,7 +19,7 @@ Requires:
     SEC_USER_AGENT env var (format: 'AppName contact@email.com')
 
 Example:
-    DATABASE_URL=postgresql+asyncpg://user:pass@localhost/borsadata \\
+    DATABASE_URL=postgresql+asyncpg://user:pass@localhost/fineventa \\
     SEC_USER_AGENT="FinEventa contact@fineventaapi.com" \\
     python -m scripts.seed_sec_companies
 

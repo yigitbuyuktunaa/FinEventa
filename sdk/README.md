@@ -26,14 +26,14 @@ API's bootstrap CLI:
 docker compose exec api python -m app.cli create-key --tier pro
 ```
 
-Copy the printed `bdt_live_...` key (shown once) and pass it to the client.
+Copy the printed `fev_live_...` key (shown once) and pass it to the client.
 
 ## Quickstart (sync)
 
 ```python
 from fineventa import FineventaClient
 
-client = FineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...")
+client = FineventaClient(api_url="http://localhost:8000", api_key="fev_live_...")
 
 # List filings with filters (offset pagination)
 page = client.filings.list(source="sec_edgar", ticker="AAPL", limit=20)
@@ -60,7 +60,7 @@ import asyncio
 from fineventa import AsyncFineventaClient
 
 async def main() -> None:
-    async with AsyncFineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...") as client:
+    async with AsyncFineventaClient(api_url="http://localhost:8000", api_key="fev_live_...") as client:
         page = await client.filings.list(source="tcmb_evds", limit=5)
         for f in page.items:
             print(f.source, f.subject, f.published_at)
@@ -141,7 +141,7 @@ consumes silently.
 ```python
 from fineventa import FineventaClient
 
-client = FineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...")
+client = FineventaClient(api_url="http://localhost:8000", api_key="fev_live_...")
 
 for filing in client.filings.stream(source="kap"):
     print(filing.ticker, filing.subject)
@@ -154,7 +154,7 @@ import asyncio
 from fineventa import AsyncFineventaClient
 
 async def main() -> None:
-    async with AsyncFineventaClient(api_url="http://localhost:8000", api_key="bdt_live_...") as client:
+    async with AsyncFineventaClient(api_url="http://localhost:8000", api_key="fev_live_...") as client:
         async for filing in client.filings.stream(source="kap", ticker="AKBNK"):
             print(filing.ticker, filing.subject, filing.published_at)
 

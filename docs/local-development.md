@@ -18,8 +18,8 @@ Hesap/key gerekmiyor; Anthropic key boş bırakılırsa AI worker `failed` işar
 ## İlk Kurulum
 
 ```bash
-git clone git@github.com:yigitbuyuktunaa/borsadata.git
-cd borsadata
+git clone git@github.com:yigitbuyuktunaa/FinEventa.git
+cd FinEventa
 cp .env.example .env          # değerleri doldur, lokal default'lar yeterli
 make up                       # postgres + redis + api + worker
 make migrate                  # alembic upgrade head
@@ -37,7 +37,7 @@ Servisler ayağa kalktığında:
 | API | http://localhost:8000 |
 | Swagger UI | http://localhost:8000/docs |
 | ReDoc | http://localhost:8000/redoc |
-| Postgres | localhost:5432 (user/pass `borsadata`/`borsadata`, db `borsadata`) |
+| Postgres | localhost:5432 (user/pass `fineventa`/`fineventa`, db `fineventa`) |
 | Redis | localhost:6379 (db 0) |
 
 Prod'da `/docs` ve `/redoc` kapalıdır; sadece `APP_ENV != "production"` iken açılır.
@@ -79,8 +79,8 @@ pre-commit install
 Sonra env var'ları set ederek uvicorn çalıştır:
 
 ```bash
-export DATABASE_URL=postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata
-export DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata
+export DATABASE_URL=postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa
+export DATABASE_URL_SYNC=postgresql+psycopg2://fineventa:fineventa@localhost:5432/fineventa
 export REDIS_URL=redis://localhost:6379/0
 export APP_SECRET_KEY=$(python -c "import secrets; print(secrets.token_hex(32))")
 uvicorn app.main:app --reload --port 8000
@@ -101,7 +101,7 @@ Manuel çağrı (venv'den):
 
 ```bash
 cd api
-DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata \
+DATABASE_URL_SYNC=postgresql+psycopg2://fineventa:fineventa@localhost:5432/fineventa \
 alembic upgrade head
 ```
 
@@ -186,12 +186,12 @@ pytest --cov=app --cov-report=term-missing                      # coverage
 
 Coverage gate `pyproject.toml`'da %80. Sprint 2 hedefi %80+ seviyesini korumak.
 
-Test DB lokal Postgres'in `borsadata_test` veritabanını kullanır. `tests/conftest.py` `TEST_DATABASE_URL` env var'ına bakar, set değilse `postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test` default'una düşer. CI'da bu env var docker service tarafından sağlanır.
+Test DB lokal Postgres'in `fineventa_test` veritabanını kullanır. `tests/conftest.py` `TEST_DATABASE_URL` env var'ına bakar, set değilse `postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa_test` default'una düşer. CI'da bu env var docker service tarafından sağlanır.
 
 Test DB'yi manuel oluşturmak gerekiyorsa:
 
 ```bash
-docker-compose exec postgres createdb -U borsadata borsadata_test
+docker-compose exec postgres createdb -U fineventa fineventa_test
 ```
 
 Schema her test basinda drop + create; manuel migrate gerekmiyor.
@@ -263,8 +263,8 @@ docker-compose up -d api
 Conftest her test'e fresh schema verir. Yine de manuel sıfırlama:
 
 ```bash
-docker-compose exec postgres dropdb -U borsadata borsadata_test
-docker-compose exec postgres createdb -U borsadata borsadata_test
+docker-compose exec postgres dropdb -U fineventa fineventa_test
+docker-compose exec postgres createdb -U fineventa fineventa_test
 ```
 
 ### Rate limit testleri silent geçiyor
@@ -323,6 +323,6 @@ Geçerli tier'lar: `free`, `hobby`, `startup`, `pro`, `enterprise`.
 Key hazır olunca test et:
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx..." \
+curl -H "Authorization: Bearer fev_live_xxx..." \
   http://localhost:8000/v1/filings/latest
 ```

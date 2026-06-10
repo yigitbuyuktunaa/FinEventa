@@ -378,7 +378,7 @@ Seeded weekly from SEC `company_tickers.json`. Columns: `cik`, `ticker`, `name`,
 
 ### Auth
 
-`Authorization: Bearer bdt_live_<rest>` required on all endpoints except
+`Authorization: Bearer fev_live_<rest>` required on all endpoints except
 `GET /v1/health`.
 
 Lookup: key prefix (first 16 chars) -> DB row -> bcrypt compare. Plaintext key

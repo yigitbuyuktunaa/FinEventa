@@ -27,7 +27,7 @@ from fineventa.models import FilingDetail, FilingsPage, Health
 # Shared test fixtures
 # ---------------------------------------------------------------------------
 
-_FAKE_KEY = "bdt_test_key_abc123"
+_FAKE_KEY = "fev_test_key_abc123"
 _BASE_URL = "http://localhost:8000"
 
 

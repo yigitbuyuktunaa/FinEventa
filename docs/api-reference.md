@@ -11,7 +11,7 @@
 All endpoints except `GET /v1/health` require an API key:
 
 ```
-Authorization: Bearer bdt_live_<rest>
+Authorization: Bearer fev_live_<rest>
 ```
 
 Key absent or invalid: `401 invalid_api_key`. Revoked keys return the same response.
@@ -152,7 +152,7 @@ Query params:
 AI-processed filings with that category are returned.
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   "http://localhost:8000/v1/filings?source=kap&ticker=AKBNK&limit=10"
 ```
 
@@ -201,7 +201,7 @@ Query params:
 | `include_pending` | bool | false | Include filings without AI enrichment |
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   "http://localhost:8000/v1/filings/latest?source=tcmb_evds&limit=5"
 ```
 
@@ -218,7 +218,7 @@ Fetch a single filing with its enrichment record.
 Path param: `filing_id` -- positive integer.
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   http://localhost:8000/v1/filings/12345
 ```
 
@@ -634,7 +634,7 @@ Query params: `sector`, `search` (ILIKE on ticker or name, min 2 chars),
 `limit` (1-200, default 50), `offset` (0-100,000).
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   "http://localhost:8000/v1/companies?sector=Bankacilik&limit=10"
 ```
 
@@ -689,7 +689,7 @@ curl -H "Authorization: Bearer $INTERNAL_ADMIN_TOKEN" \
 Authenticated caller's usage summary for the current UTC day.
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   http://localhost:8000/v1/usage
 ```
 
@@ -719,7 +719,7 @@ The `/v1/usage` call itself is not counted in the response.
 ## AI Endpoint Pair: /v1/kap/notifications/{id}/summary
 
 ```bash
-curl -H "Authorization: Bearer bdt_live_xxx" \
+curl -H "Authorization: Bearer fev_live_xxx" \
   http://localhost:8000/v1/kap/notifications/12345/summary
 ```
 

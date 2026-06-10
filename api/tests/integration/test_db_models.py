@@ -324,7 +324,7 @@ def test_migration_round_trip_upgrade_and_downgrade() -> None:
 
     db_url = os.environ.get(
         "DATABASE_URL_SYNC",
-        "postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata_test",
+        "postgresql+psycopg2://fineventa:fineventa@localhost:5432/fineventa_test",
     )
     if db_url.startswith("postgresql+asyncpg://"):
         db_url = db_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)

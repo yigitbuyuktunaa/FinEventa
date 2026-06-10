@@ -6,8 +6,8 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 
 from app.exceptions import (
-    BorsaDataError,
     ConflictError,
+    FinEventaError,
     InvalidAPIKey,
     NotFoundError,
     RateLimitExceeded,
@@ -15,7 +15,7 @@ from app.exceptions import (
 )
 from app.middleware.error_handler import (
     _envelope,
-    borsadata_error_handler,
+    fineventa_error_handler,
     unhandled_exception_handler,
     validation_error_handler,
 )
@@ -54,13 +54,13 @@ def test_envelope_includes_details_when_provided() -> None:
         (InvalidAPIKey("bad key"), 401, "invalid_api_key"),
         (ConflictError("dup"), 409, "conflict"),
         (ValidationError("bad payload"), 400, "invalid_request"),
-        (BorsaDataError("generic"), 500, "internal_error"),
+        (FinEventaError("generic"), 500, "internal_error"),
     ],
 )
-async def test_borsadata_error_handler_maps_each_subclass_to_its_http_status(
-    exc: BorsaDataError, expected_status: int, expected_code: str
+async def test_fineventa_error_handler_maps_each_subclass_to_its_http_status(
+    exc: FinEventaError, expected_status: int, expected_code: str
 ) -> None:
-    response = await borsadata_error_handler(None, exc)  # type: ignore[arg-type]
+    response = await fineventa_error_handler(None, exc)  # type: ignore[arg-type]
 
     assert response.status_code == expected_status
     body = _decode(response.body)

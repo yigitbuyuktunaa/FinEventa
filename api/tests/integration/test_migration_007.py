@@ -69,7 +69,7 @@ def test_migration_007_round_trip() -> None:
 
     async_url = os.environ.get(
         "TEST_DATABASE_URL",
-        "postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test",
+        "postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa_test",
     )
     sync_url = async_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://", 1)
 

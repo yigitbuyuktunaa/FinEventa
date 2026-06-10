@@ -35,9 +35,6 @@ Status legend: **Shipped** / **In progress** / **Planned** / **Exploration**
 
 ## In progress
 
-- Public launch polish: CI badges, CONTRIBUTING, SECURITY, issue templates,
-  license check, screenshot/diagram assets, clean `.env.example`, and a final
-  README pass.
 - Historical backfill scripts: seed months of SEC and TCMB data on first run.
 
 ---

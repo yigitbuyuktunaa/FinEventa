@@ -2,7 +2,7 @@
 
 Run from the api/ directory with the DATABASE_URL env var set:
 
-    DATABASE_URL=postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata \\
+    DATABASE_URL=postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa \\
     python scripts/seed_companies.py
 
 The list below covers all 30 BIST 30 constituents and 40 additional

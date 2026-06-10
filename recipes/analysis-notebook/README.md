@@ -62,7 +62,7 @@ and use the `fetch_live_filings` helper from `fineventa_analysis.load`:
 
 ```bash
 export FINEVENTA_BASE_URL=http://localhost:8000
-export FINEVENTA_API_KEY=bdt_live_yourkey
+export FINEVENTA_API_KEY=fev_live_yourkey
 ```
 
 Then in the notebook replace `build_dataset()` with:

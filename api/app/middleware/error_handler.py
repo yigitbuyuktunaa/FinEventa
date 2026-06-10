@@ -11,7 +11,7 @@ The public API contract mandates the shape:
     }
 
 Two handlers are installed:
-  - BorsaDataError -> structured response, http_status from the exception
+  - FinEventaError -> structured response, http_status from the exception
   - Exception (catch-all) -> 500, code="internal_error", message scrubbed
     so internal stack traces never leak to API clients. Sentry still
     receives the full exception via sentry_sdk.capture_exception().
@@ -24,7 +24,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.exceptions import BorsaDataError
+from app.exceptions import FinEventaError
 from app.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -37,8 +37,8 @@ def _envelope(code: str, message: str, details: dict[str, Any] | None = None) ->
     return body
 
 
-async def borsadata_error_handler(_request: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, BorsaDataError)
+async def fineventa_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, FinEventaError)
     logger.warning(
         "domain_error",
         code=exc.code,
@@ -87,5 +87,5 @@ async def validation_error_handler(_request: Request, exc: Exception) -> JSONRes
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach all exception handlers to a FastAPI instance."""
     app.add_exception_handler(RequestValidationError, validation_error_handler)
-    app.add_exception_handler(BorsaDataError, borsadata_error_handler)
+    app.add_exception_handler(FinEventaError, fineventa_error_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)
