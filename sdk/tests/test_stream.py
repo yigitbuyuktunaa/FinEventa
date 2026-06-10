@@ -29,7 +29,7 @@ from fineventa.models import Filing
 # Shared test data
 # ---------------------------------------------------------------------------
 
-_FAKE_KEY = "bdt_test_stream_key"
+_FAKE_KEY = "fev_test_stream_key"
 _BASE_URL = "http://localhost:8000"
 _BASE_URL_TLS = "https://api.fineventa.io"
 

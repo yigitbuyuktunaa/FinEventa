@@ -1,9 +1,9 @@
 """Source adapter domain exceptions."""
 
-from app.exceptions import BorsaDataError
+from app.exceptions import FinEventaError
 
 
-class SourceNotFoundError(BorsaDataError):
+class SourceNotFoundError(FinEventaError):
     """Raised when a requested source name is not registered."""
 
     code = "source_not_found"
@@ -13,7 +13,7 @@ class SourceNotFoundError(BorsaDataError):
         super().__init__(message)
 
 
-class AdapterDisabledError(BorsaDataError):
+class AdapterDisabledError(FinEventaError):
     """Raised when a source adapter is requested but disabled via config flag."""
 
     code = "adapter_disabled"

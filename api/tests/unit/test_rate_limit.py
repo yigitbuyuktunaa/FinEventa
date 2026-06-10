@@ -35,7 +35,7 @@ def _make_auth_ctx(
 ) -> AuthContext:
     return AuthContext(
         api_key_id=api_key_id,
-        key_prefix="bdt_test_x12",
+        key_prefix="fev_test_x12",
         tier=tier,
         user_id=1,
         user_email="t@b.io",

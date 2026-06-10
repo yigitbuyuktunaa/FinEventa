@@ -58,7 +58,7 @@ async def seeded_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
     """
     user_repo = UserRepository(db_session)
     user = await user_repo.create(
-        email="testuser@borsadata.io",
+        email="testuser@fineventa.io",
         hashed_password=_FAKE_PASSWORD_HASH,
     )
 
@@ -86,7 +86,7 @@ async def seeded_free_api_key(db_session: AsyncSession) -> tuple[str, ApiKey]:
     """
     user_repo = UserRepository(db_session)
     user = await user_repo.create(
-        email="freeuser@borsadata.io",
+        email="freeuser@fineventa.io",
         hashed_password=_FAKE_PASSWORD_HASH,
     )
 

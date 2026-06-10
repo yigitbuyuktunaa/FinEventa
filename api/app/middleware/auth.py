@@ -10,16 +10,19 @@ from app.db.repositories.api_keys import ApiKeyRepository
 from app.db.repositories.users import UserRepository
 from app.db.session import get_session
 from app.exceptions import InvalidAPIKey
-from app.utils.api_key_generation import KEY_PREFIX_LENGTH, PRODUCT_PREFIX
+from app.utils.api_key_generation import KEY_PREFIX_LENGTH, LEGACY_PRODUCT_PREFIXES, PRODUCT_PREFIX
 from app.utils.security import verify_api_key
 
 # Authorization header parsing constants.
 _BEARER_SCHEME: Final = "bearer"
 # Aliases from api_key_generation to avoid constant drift.
 _KEY_PREFIX_LENGTH: Final = KEY_PREFIX_LENGTH
-# Generator uses "bdt"; auth checks for the "bdt_" product prefix in the token.
-_PRODUCT_PREFIX: Final = f"{PRODUCT_PREFIX}_"
-# Generous upper cap; current format is bdt_{env}_{43 chars} = 52 chars.
+# Generator uses "fev"; auth also accepts legacy "bdt" keys so existing
+# self-hosted installs do not have to rotate keys immediately.
+_PRODUCT_PREFIXES: Final = tuple(
+    f"{prefix}_" for prefix in (PRODUCT_PREFIX, *sorted(LEGACY_PRODUCT_PREFIXES))
+)
+# Generous upper cap; current format is fev_{env}_{43 chars} = 52 chars.
 # Rejects multi-megabyte tokens before .encode("utf-8") heap allocation.
 _MAX_TOKEN_LENGTH: Final = 128
 # _KEY_PREFIX_LENGTH is the prefix *slice* length, not the minimum full key
@@ -101,7 +104,7 @@ async def authenticate_token(
         raise InvalidAPIKey()
 
     # Format guard: skip the DB round-trip for keys that cannot match.
-    if not token.startswith(_PRODUCT_PREFIX) or len(token) < _MIN_PLAUSIBLE_TOKEN_LENGTH:
+    if not token.startswith(_PRODUCT_PREFIXES) or len(token) < _MIN_PLAUSIBLE_TOKEN_LENGTH:
         raise InvalidAPIKey()
 
     key_prefix = token[:_KEY_PREFIX_LENGTH]

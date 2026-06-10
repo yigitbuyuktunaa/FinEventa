@@ -28,7 +28,7 @@ from app.utils.api_key_generation import KEY_PREFIX_LENGTH
 # ---------------------------------------------------------------------------
 
 _VALID_PREFIX_LENGTH = KEY_PREFIX_LENGTH
-_VALID_FULL_KEY = "bdt_live_AAAAAAA_secret_part_goes_here"
+_VALID_FULL_KEY = "fev_live_AAAAAAA_secret_part_goes_here"
 _VALID_PREFIX = _VALID_FULL_KEY[:_VALID_PREFIX_LENGTH]
 
 
@@ -52,7 +52,7 @@ def _make_api_key_mock(
 def _make_user_mock(
     *,
     id: int = 1,
-    email: str = "user@borsadata.io",
+    email: str = "user@fineventa.io",
     status: str = "active",
 ) -> MagicMock:
     user = MagicMock()
@@ -128,7 +128,7 @@ async def test_authenticate_token_raises_when_token_is_none() -> None:
 
 @pytest.mark.unit
 async def test_authenticate_token_raises_when_token_too_long() -> None:
-    long_token = "bdt_live_" + "x" * 200
+    long_token = "fev_live_" + "x" * 200
     with pytest.raises(InvalidAPIKey):
         await _call_authenticate_token(long_token)
 

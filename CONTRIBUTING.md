@@ -19,8 +19,8 @@ This is a monorepo with independently testable packages, each with its own CI jo
 Prerequisites: Docker, Docker Compose, and Python 3.12+.
 
 ```bash
-git clone https://github.com/yigitbuyuktunaa/borsadata.git
-cd borsadata
+git clone https://github.com/yigitbuyuktunaa/FinEventa.git
+cd FinEventa
 cp .env.example .env          # set ANTHROPIC_API_KEY at minimum
 docker compose up -d          # postgres + redis + api + worker
 docker compose exec api alembic upgrade head

@@ -4,7 +4,7 @@ Self-hosted, bring-your-own-keys financial event API for AI agents and quant
 traders. Multi-source ingestion (KAP, SEC EDGAR, TCMB EVDS), bilingual AI
 enrichment, and first-class MCP + Python SDK access.
 
-[![CI](https://github.com/yigitbuyuktunaa/borsadata/actions/workflows/ci.yml/badge.svg)](https://github.com/yigitbuyuktunaa/borsadata/actions/workflows/ci.yml)
+[![CI](https://github.com/yigitbuyuktunaa/FinEventa/actions/workflows/ci.yml/badge.svg)](https://github.com/yigitbuyuktunaa/FinEventa/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
 
@@ -87,8 +87,8 @@ Worker and API share the same `app/` package (`infra/Dockerfile.worker` vs `infr
 Prerequisites: Docker and Docker Compose.
 
 ```bash
-git clone https://github.com/yigitbuyuktunaa/borsadata.git
-cd borsadata
+git clone https://github.com/yigitbuyuktunaa/FinEventa.git
+cd FinEventa
 cp .env.example .env
 # Edit .env: set ANTHROPIC_API_KEY (required for AI enrichment).
 # Optionally set SEC_USER_AGENT and TCMB_EVDS_API_KEY if enabling those sources.
@@ -162,7 +162,7 @@ Full endpoint contracts, query parameters, error codes, and example payloads:
 All endpoints except `/v1/health` require an API key in the `Authorization` header:
 
 ```
-Authorization: Bearer bdt_live_<key>
+Authorization: Bearer fev_live_<key>
 ```
 
 Keys are created with the CLI (see Quickstart). The plaintext key is printed once
@@ -182,9 +182,12 @@ docker compose exec api python -m app.cli create-key --tier pro
 docker compose exec api python -m app.cli list-keys
 ```
 
-Valid tiers: `free`, `hobby`, `startup`, `pro`, `enterprise`. Tier-based rate
-limits are configured in `app/middleware/rate_limit.py`. See
-[`docs/configuration.md`](docs/configuration.md) for the rate-limit table.
+The `--tier` flag selects a local rate-limit profile. In a self-hosted single-user
+setup you can choose `pro` or `enterprise`; the smaller profiles exist for
+multi-tenant deployments, demos, and tests. Valid profiles are `free`, `hobby`,
+`startup`, `pro`, and `enterprise`. Limits are configured in
+`app/middleware/rate_limit.py`; see [`docs/configuration.md`](docs/configuration.md)
+for the table.
 
 ---
 
@@ -211,7 +214,7 @@ REST API with both sync and async surfaces.
 ```python
 from fineventa import FineventaClient
 
-with FineventaClient(api_url="http://localhost:8000", api_key="bdt_live_<key>") as client:
+with FineventaClient(api_url="http://localhost:8000", api_key="fev_live_<key>") as client:
     page = client.filings.list(ticker="AKBNK", limit=20)
     detail = client.filings.get(page.items[0].id)
 ```
@@ -232,7 +235,7 @@ import json
 from websockets.sync.client import connect
 
 url = "ws://localhost:8000/v1/stream/filings?source=kap&ticker=AKBNK"
-with connect(url, additional_headers={"Authorization": "Bearer bdt_live_<key>"}) as ws:
+with connect(url, additional_headers={"Authorization": "Bearer fev_live_<key>"}) as ws:
     for raw in ws:
         event = json.loads(raw)
         if event["type"] == "filing":
@@ -296,8 +299,8 @@ Essential variables:
 
 ```bash
 # Required -- instance will not start without these
-DATABASE_URL=postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata
-DATABASE_URL_SYNC=postgresql+psycopg2://borsadata:borsadata@localhost:5432/borsadata
+DATABASE_URL=postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa
+DATABASE_URL_SYNC=postgresql+psycopg2://fineventa:fineventa@localhost:5432/fineventa
 REDIS_URL=redis://localhost:6379/0
 APP_SECRET_KEY=<output of: openssl rand -hex 32>
 

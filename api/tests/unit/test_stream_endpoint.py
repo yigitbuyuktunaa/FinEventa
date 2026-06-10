@@ -39,7 +39,7 @@ _UTC_NOW = datetime(2026, 6, 6, 10, 0, 0, tzinfo=UTC)
 def _make_auth_context() -> AuthContext:
     return AuthContext(
         api_key_id=1,
-        key_prefix="bdt_live_AAAAAAA",
+        key_prefix="fev_live_AAAAAAA",
         tier="hobby",
         user_id=1,
         user_email="test@example.com",

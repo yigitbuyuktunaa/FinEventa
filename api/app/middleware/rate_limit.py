@@ -132,7 +132,7 @@ def _set_headers(response: Response, limit: int, remaining: int, reset_epoch: in
 
     Used only on the 200 path. On the 429 path the dependency raises before the
     Response is returned, so headers are sent via the exception instead -- see
-    `_rate_limit_headers` and BorsaDataError.headers.
+    `_rate_limit_headers` and FinEventaError.headers.
     """
     response.headers["X-RateLimit-Limit"] = str(limit)
     response.headers["X-RateLimit-Remaining"] = str(remaining)

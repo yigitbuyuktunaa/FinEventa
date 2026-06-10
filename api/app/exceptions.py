@@ -1,12 +1,12 @@
-"""Domain exceptions for BorsaData API.
+"""Domain exceptions for FinEventa API.
 
-All exceptions derive from BorsaDataError and carry an HTTP status code
+All exceptions derive from FinEventaError and carry an HTTP status code
 plus a machine-readable error code.  The global exception handler in
 middleware/error_handler.py converts these into the standard JSON envelope.
 """
 
 
-class BorsaDataError(Exception):
+class FinEventaError(Exception):
     """Base exception for all domain errors.
 
     Subclasses can attach response headers via the `headers` attribute; the
@@ -27,7 +27,7 @@ class BorsaDataError(Exception):
         super().__init__(message)
 
 
-class NotFoundError(BorsaDataError):
+class NotFoundError(FinEventaError):
     """Raised when a requested resource does not exist."""
 
     code = "not_found"
@@ -37,7 +37,7 @@ class NotFoundError(BorsaDataError):
         super().__init__(message)
 
 
-class RateLimitExceeded(BorsaDataError):
+class RateLimitExceeded(FinEventaError):
     """Raised when a caller exceeds their tier's rate limit."""
 
     code = "rate_limit_exceeded"
@@ -56,7 +56,7 @@ class RateLimitExceeded(BorsaDataError):
         self.retry_after = retry_after
 
 
-class InvalidAPIKey(BorsaDataError):
+class InvalidAPIKey(FinEventaError):
     """Raised when an API key is missing, malformed, or revoked."""
 
     code = "invalid_api_key"
@@ -66,7 +66,7 @@ class InvalidAPIKey(BorsaDataError):
         super().__init__(message)
 
 
-class ForbiddenError(BorsaDataError):
+class ForbiddenError(FinEventaError):
     """Raised when the caller is authenticated but lacks permission."""
 
     code = "forbidden"
@@ -78,7 +78,7 @@ class ForbiddenError(BorsaDataError):
         super().__init__(message)
 
 
-class ValidationError(BorsaDataError):
+class ValidationError(FinEventaError):
     """Raised for request payload validation failures not caught by Pydantic."""
 
     code = "invalid_request"
@@ -88,7 +88,7 @@ class ValidationError(BorsaDataError):
         super().__init__(message)
 
 
-class ConflictError(BorsaDataError):
+class ConflictError(FinEventaError):
     """Raised when a resource already exists or a state conflict is detected."""
 
     code = "conflict"
@@ -98,7 +98,7 @@ class ConflictError(BorsaDataError):
         super().__init__(message)
 
 
-class UpstreamError(BorsaDataError):
+class UpstreamError(FinEventaError):
     """Raised when an upstream dependency (KAP, AI provider) returns an error."""
 
     code = "upstream_error"
@@ -108,7 +108,7 @@ class UpstreamError(BorsaDataError):
         super().__init__(message)
 
 
-class ServiceUnavailableError(BorsaDataError):
+class ServiceUnavailableError(FinEventaError):
     """Raised during planned downtime or when the service is temporarily unavailable."""
 
     code = "service_unavailable"
@@ -118,7 +118,7 @@ class ServiceUnavailableError(BorsaDataError):
         super().__init__(message)
 
 
-class MissingAPIKeyError(BorsaDataError):
+class MissingAPIKeyError(FinEventaError):
     """Raised when a required AI provider API key is not configured."""
 
     code = "missing_api_key"
@@ -128,7 +128,7 @@ class MissingAPIKeyError(BorsaDataError):
         super().__init__(message)
 
 
-class AIParseError(BorsaDataError):
+class AIParseError(FinEventaError):
     """Raised when an AI provider response cannot be parsed into the expected schema."""
 
     code = "ai_parse_error"
@@ -138,7 +138,7 @@ class AIParseError(BorsaDataError):
         super().__init__(message)
 
 
-class AIUpstreamError(BorsaDataError):
+class AIUpstreamError(FinEventaError):
     """Raised when an AI provider returns an unexpected error after retries."""
 
     code = "ai_upstream_error"

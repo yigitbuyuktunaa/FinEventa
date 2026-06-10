@@ -1,4 +1,4 @@
-"""Celery application instance for BorsaData background workers.
+"""Celery application instance for FinEventa background workers.
 
 Import this module to get the shared celery_app instance.
 Workers are declared in separate task modules listed in 'include'.
@@ -15,7 +15,7 @@ from app.config import get_settings
 _settings = get_settings()
 
 celery_app = Celery(
-    "borsadata",
+    "fineventa",
     broker=_settings.REDIS_URL,
     backend=_settings.REDIS_URL,
     include=[

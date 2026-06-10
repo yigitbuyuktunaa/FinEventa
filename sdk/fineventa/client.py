@@ -201,7 +201,7 @@ class FineventaClient:
 
     Usage::
 
-        client = FineventaClient(api_key="bdt_live_...")
+        client = FineventaClient(api_key="fev_live_...")
         page = client.filings.list(ticker="AKBNK", limit=20)
         detail = client.filings.get(42)
 

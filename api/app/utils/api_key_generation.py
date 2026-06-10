@@ -1,9 +1,9 @@
 """Cryptographically secure API key generation.
 
-Format: bdt_{env}_{secrets.token_urlsafe(32)}
+Format: fev_{env}_{secrets.token_urlsafe(32)}
 
 Where:
-- bdt    = product prefix (BorsaData)
+- fev    = product prefix (FinEventa)
 - env    = "live" or "test"
 - token  = secrets.token_urlsafe(32) -> 43 base64url chars, ~256 bits of entropy
 
@@ -18,7 +18,8 @@ from typing import Literal
 # Must match ApiKey.key_prefix column width (String(16) in app/db/models.py).
 # A change here without updating the model will break inserts at runtime.
 KEY_PREFIX_LENGTH: int = 16
-PRODUCT_PREFIX: str = "bdt"
+PRODUCT_PREFIX: str = "fev"
+LEGACY_PRODUCT_PREFIXES: frozenset[str] = frozenset({"bdt"})
 
 # Literal["live", "test"] is the public contract on the function signature.
 # ALLOWED_ENVS enforces it at runtime (frozenset gives O(1) membership check).
@@ -38,7 +39,7 @@ def generate_api_key(env: Literal["live", "test"] = "live") -> tuple[str, str]:
 
     Examples:
         >>> full, prefix = generate_api_key("live")
-        >>> full.startswith("bdt_live_")
+        >>> full.startswith("fev_live_")
         True
         >>> len(prefix)
         16

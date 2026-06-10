@@ -79,7 +79,7 @@ Add or merge the `mcpServers` block:
       "command": "fineventa-mcp",
       "args": [],
       "env": {
-        "FINEVENTA_API_KEY": "bdt_live_your_key_here",
+        "FINEVENTA_API_KEY": "fev_live_your_key_here",
         "FINEVENTA_API_URL": "http://localhost:8000"
       }
     }
@@ -97,7 +97,7 @@ is on your PATH. If you prefer not to install, use the `uvx` form:
       "command": "uvx",
       "args": ["--from", "/absolute/path/to/mcp-server", "fineventa-mcp"],
       "env": {
-        "FINEVENTA_API_KEY": "bdt_live_your_key_here",
+        "FINEVENTA_API_KEY": "fev_live_your_key_here",
         "FINEVENTA_API_URL": "http://localhost:8000"
       }
     }
@@ -120,7 +120,7 @@ Edit `~/.cursor/mcp.json`. The structure mirrors Claude Desktop:
       "command": "fineventa-mcp",
       "args": [],
       "env": {
-        "FINEVENTA_API_KEY": "bdt_live_your_key_here",
+        "FINEVENTA_API_KEY": "fev_live_your_key_here",
         "FINEVENTA_API_URL": "http://localhost:8000"
       }
     }

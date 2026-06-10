@@ -2,7 +2,7 @@
 
 Required variables:
     FINEVENTA_BASE_URL   - Base URL of your FinEventa instance
-    FINEVENTA_API_KEY    - FinEventa API key (bdt_live_...)
+    FINEVENTA_API_KEY    - FinEventa API key (fev_live_...)
     ANTHROPIC_API_KEY    - Anthropic API key for chat completions
 
 Optional variables:

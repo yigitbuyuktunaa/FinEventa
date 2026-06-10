@@ -38,14 +38,14 @@ def test_cors_allowed_origins_accepts_json_array_string(
 ) -> None:
     _set_required_env(monkeypatch)
     monkeypatch.setenv(
-        "CORS_ALLOWED_ORIGINS", '["https://borsadata.io","https://www.borsadata.io"]'
+        "CORS_ALLOWED_ORIGINS", '["https://fineventa.io","https://www.fineventa.io"]'
     )
 
     settings = Settings()  # type: ignore[call-arg]
 
     assert settings.CORS_ALLOWED_ORIGINS == [
-        "https://borsadata.io",
-        "https://www.borsadata.io",
+        "https://fineventa.io",
+        "https://www.fineventa.io",
     ]
 
 

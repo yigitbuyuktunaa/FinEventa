@@ -14,7 +14,7 @@ from fineventa_mcp.client import FineventaClient, FineventaError
 # Helpers
 # ---------------------------------------------------------------------------
 
-_FAKE_KEY = "bdt_test_key_abc123"
+_FAKE_KEY = "fev_test_key_abc123"
 _BASE_URL = "http://localhost:8000"
 
 

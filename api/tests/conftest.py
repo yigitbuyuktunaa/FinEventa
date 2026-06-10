@@ -20,7 +20,7 @@ Design notes:
   - db_session uses scope="function" (the default) so every test starts with
     a fresh schema -- no state bleeds between tests.
   - The TEST_DATABASE_URL env var defaults to the local Docker Postgres
-    borsadata_test database so CI and local both work with the same URL.
+    fineventa_test database so CI and local both work with the same URL.
 """
 
 import asyncio
@@ -59,7 +59,7 @@ def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
 # Database
 # ---------------------------------------------------------------------------
 
-_DEFAULT_TEST_DB_URL = "postgresql+asyncpg://borsadata:borsadata@localhost:5432/borsadata_test"
+_DEFAULT_TEST_DB_URL = "postgresql+asyncpg://fineventa:fineventa@localhost:5432/fineventa_test"
 
 
 @pytest_asyncio.fixture

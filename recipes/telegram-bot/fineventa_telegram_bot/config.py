@@ -1,7 +1,7 @@
 """Configuration loaded from environment variables.
 
 Required variables:
-    FINEVENTA_API_KEY       - FinEventa API key (bdt_live_...)
+    FINEVENTA_API_KEY       - FinEventa API key (fev_live_...)
     TELEGRAM_BOT_TOKEN      - Token from @BotFather
     TELEGRAM_CHAT_ID        - Target chat/channel ID (e.g. -1001234567890)
 

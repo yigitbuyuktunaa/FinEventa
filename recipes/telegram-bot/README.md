@@ -31,7 +31,7 @@ you may receive a duplicate for the most recent filing.
    ```
    python -m app.cli create-key --tier hobby --label "telegram-bot"
    ```
-   Save the key that is printed. It starts with `bdt_live_`.
+   Save the key that is printed. It starts with `fev_live_`.
 
 2. Python 3.12 or later.
 

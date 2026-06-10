@@ -197,13 +197,13 @@ class AsyncFineventaClient:
 
     Usage::
 
-        async with AsyncFineventaClient(api_key="bdt_live_...") as client:
+        async with AsyncFineventaClient(api_key="fev_live_...") as client:
             page = await client.filings.list(ticker="AKBNK", limit=20)
             detail = await client.filings.get(page.items[0].id)
 
     Or without a context manager::
 
-        client = AsyncFineventaClient(api_key="bdt_live_...")
+        client = AsyncFineventaClient(api_key="fev_live_...")
         page = await client.filings.list()
         await client.aclose()
 

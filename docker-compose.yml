@@ -2,10 +2,10 @@ version: "3.9"
 
 # Local development environment.
 # Production uses Railway (managed Postgres + Redis via Upstash).
-# All services join the 'borsadata' network.
+# All services join the 'fineventa' network.
 
 networks:
-  borsadata:
+  fineventa:
     driver: bridge
 
 volumes:
@@ -20,17 +20,17 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: borsadata
-      POSTGRES_PASSWORD: borsadata
-      POSTGRES_DB: borsadata
+      POSTGRES_USER: fineventa
+      POSTGRES_PASSWORD: fineventa
+      POSTGRES_DB: fineventa
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
-      - borsadata
+      - fineventa
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U borsadata -d borsadata"]
+      test: ["CMD-SHELL", "pg_isready -U fineventa -d fineventa"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -48,7 +48,7 @@ services:
     volumes:
       - redis_data:/data
     networks:
-      - borsadata
+      - fineventa
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -69,13 +69,13 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@postgres:5432/borsadata
-      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@postgres:5432/borsadata
+      DATABASE_URL: postgresql+asyncpg://fineventa:fineventa@postgres:5432/fineventa
+      DATABASE_URL_SYNC: postgresql+psycopg2://fineventa:fineventa@postgres:5432/fineventa
       REDIS_URL: redis://redis:6379/0
     volumes:
       - ./api:/app
     networks:
-      - borsadata
+      - fineventa
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,13 +93,13 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql+asyncpg://borsadata:borsadata@postgres:5432/borsadata
-      DATABASE_URL_SYNC: postgresql+psycopg2://borsadata:borsadata@postgres:5432/borsadata
+      DATABASE_URL: postgresql+asyncpg://fineventa:fineventa@postgres:5432/fineventa
+      DATABASE_URL_SYNC: postgresql+psycopg2://fineventa:fineventa@postgres:5432/fineventa
       REDIS_URL: redis://redis:6379/0
     volumes:
       - ./api:/app
     networks:
-      - borsadata
+      - fineventa
     depends_on:
       postgres:
         condition: service_healthy

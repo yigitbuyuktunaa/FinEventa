@@ -4,7 +4,7 @@ Sync quick start::
 
     from fineventa import FineventaClient
 
-    with FineventaClient(api_key="bdt_live_...") as client:
+    with FineventaClient(api_key="fev_live_...") as client:
         page = client.filings.list(ticker="AKBNK", limit=20)
         detail = client.filings.get(page.items[0].id)
 
@@ -12,7 +12,7 @@ Async quick start::
 
     from fineventa import AsyncFineventaClient
 
-    async with AsyncFineventaClient(api_key="bdt_live_...") as client:
+    async with AsyncFineventaClient(api_key="fev_live_...") as client:
         page = await client.filings.list(ticker="AKBNK", limit=20)
         detail = await client.filings.get(page.items[0].id)
 """

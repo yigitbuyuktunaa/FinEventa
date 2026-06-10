@@ -50,7 +50,7 @@ def _make_user_mock(*, id: int = 1, email: str = "admin@localhost") -> MagicMock
 def _make_api_key_mock(
     *,
     id: int = 10,
-    key_prefix: str = "bdt_live_xxxxxxx",
+    key_prefix: str = "fev_live_xxxxxxx",
     key_hash: str = "$2b$12$fakehashvalue",
     name: str = "default",
     tier: str = "pro",
@@ -108,7 +108,7 @@ def _make_session_factory_patch(
 
 @pytest.mark.unit
 async def test_create_key_generates_valid_key_format(capsys: pytest.CaptureFixture[str]) -> None:
-    """create-key must print a key that starts with bdt_live_ and store only the hash."""
+    """create-key must print a key that starts with fev_live_ and store only the hash."""
     # Arrange
     user_mock = _make_user_mock()
     api_key_mock = _make_api_key_mock()
@@ -142,7 +142,7 @@ async def test_create_key_generates_valid_key_format(capsys: pytest.CaptureFixtu
     assert exit_code == 0
 
     # Assert the plaintext key in stdout starts with the correct product prefix
-    assert "bdt_live_" in captured.out
+    assert "fev_live_" in captured.out
 
     # Assert the value stored is a bcrypt hash, not plaintext
     assert len(captured_key_hash) == 1
