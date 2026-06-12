@@ -192,11 +192,10 @@ class AIEnricher:
         content: str,
         prompt_version: str = "v1",
     ) -> AISummaryResult:
-        """DEPRECATED in Sprint 2: kept for backward compatibility during
-        single-call enrich() stabilization. Slated for removal in Sprint 3
-        once production-validated. Use enrich() for new call sites.
+        """Legacy compatibility path kept for older tests and call sites.
+        Use enrich() for all new filing enrichment work.
 
-        Produce Turkish and English investor summaries for a KAP disclosure.
+        Produce Turkish and English investor summaries for a disclosure.
 
         Args:
             content:        Raw disclosure text (content or subject field).
@@ -413,11 +412,10 @@ class AIEnricher:
         content: str,
         prompt_version: str = "v1",
     ) -> AISentimentResult:
-        """DEPRECATED in Sprint 2: kept for backward compatibility during
-        single-call enrich() stabilization. Slated for removal in Sprint 3
-        once production-validated. Use enrich() for new call sites.
+        """Legacy compatibility path kept for older tests and call sites.
+        Use enrich() for all new filing enrichment work.
 
-        Score investor sentiment for a KAP disclosure.
+        Score textual tone for a disclosure.
 
         Returns:
             AISentimentResult with sentiment_score in [-1.0, 1.0].
@@ -467,11 +465,10 @@ class AIEnricher:
         content: str,
         prompt_version: str = "v2",
     ) -> AIClassifyResult:
-        """DEPRECATED in Sprint 2: kept for backward compatibility during
-        single-call enrich() stabilization. Slated for removal in Sprint 3
-        once production-validated. Use enrich() for new call sites.
+        """Legacy compatibility path kept for older tests and call sites.
+        Use enrich() for all new filing enrichment work.
 
-        Classify a KAP disclosure into a category and importance level.
+        Classify a disclosure into a category and importance level.
 
         Returns:
             AIClassifyResult with category and importance strings.

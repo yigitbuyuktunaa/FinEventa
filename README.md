@@ -78,7 +78,7 @@ Worker and API share the same `app/` package (`infra/Dockerfile.worker` vs `infr
 |---|---|---|---|
 | SEC EDGAR | Live | 8-K atom poll every minute; weekly company refresh (Sunday 04:00 UTC) | Set `SEC_EDGAR_ENABLED=true` and `SEC_USER_AGENT` |
 | TCMB EVDS | Live | Hourly macro poll | Set `TCMB_EVDS_ENABLED=true` and `TCMB_EVDS_API_KEY` |
-| KAP | Live (disabled by default) | 30-second poll | Accesses public data; commercial redistribution may require MKK licensing. You are responsible for your own usage. Enable with `KAP_SCRAPING_ENABLED=true`. |
+| KAP | Live (disabled by default) | 30-second poll | Optional self-hosted connector. Users are responsible for KAP, MKK, and Borsa Istanbul data usage, redistribution, and licensing requirements. Enable only when your usage is covered. |
 
 ---
 
@@ -266,10 +266,11 @@ It scores ~500 S&P 100 SEC 8-K filings (text only, strict no-leakage), computes
 the realized abnormal return around each filing independently, and compares the
 two. The headline finding, after correcting an event-window bug that first
 produced a spurious negative result: **no reliable short-term predictive
-relationship** (Spearman rho = +0.03, p = 0.53). In other words, the AI reads
-tone correctly, but tone does not forecast next-day price moves. This is exactly
-why the API documents `sentiment_score` as "textual tone, not a price forecast
-or investment advice", and the finding now backs that wording with data.
+relationship** (Spearman rho = +0.03, p = 0.53). In other words, the model
+produces a textual tone score, but that score does not reliably forecast
+next-day price moves. This is exactly why the API documents `sentiment_score` as
+"textual tone, not a price forecast or investment advice", and the finding now
+backs that wording with data.
 
 The pipeline is reproducible and runs as an offline CI gate: it recomputes the
 published metrics from committed recorded outputs with no API call and no

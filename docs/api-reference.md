@@ -1,7 +1,8 @@
 # API Reference
 
-> Sprint 3 endpoint contracts. Covers /v1/filings (multi-source) and
-> /v1/kap/notifications (backward compat), auth, pagination, error format.
+> Current self-hosted API contracts. Covers /v1/filings (multi-source),
+> /v1/kap/notifications (backward compat), auth, pagination, error format,
+> historical context, extraction, and usage.
 > URL base: local `http://localhost:8000`, prod `https://api.finevent.io` (not yet live).
 
 ---
@@ -16,7 +17,9 @@ Authorization: Bearer fev_live_<rest>
 
 Key absent or invalid: `401 invalid_api_key`. Revoked keys return the same response.
 
-Self-serve signup is not yet available. Keys are seeded manually via DB.
+For self-hosted installs, create bootstrap keys with
+`python -m app.cli create-key`. Direct DB seeding is only an administrative
+fallback for operators.
 
 ---
 
@@ -305,7 +308,7 @@ Enrichment object fields:
 | `notification_id` | int | Foreign key to filing |
 | `summary_tr` | string \| null | Turkish AI summary |
 | `summary_en` | string \| null | English AI summary |
-| `sentiment_score` | float \| null | -1.0 (negative) to +1.0 (positive). Textual tone, not price forecast. |
+| `sentiment_score` | float \| null | -1.0 (negative) to +1.0 (positive). Model-assigned textual tone, not a human-labeled truth set and not a price forecast. |
 | `category` | string \| null | One of 9 KapCategory values |
 | `event_subtype` | string \| null | One of 18 EventSubtype values; null when not applicable |
 | `importance` | string \| null | `low` \| `medium` \| `high`. Workflow priority estimate, not price impact. |
@@ -447,13 +450,18 @@ filings return `sample_size=0` with a clear `reason` (still HTTP 200).
 
 All abnormal return values are decimals: `0.0023` means +0.23 percent.
 
-`ticker_cut` is `null` when the specific ticker has no computed reactions in the
-cohort. `low_confidence` is `true` when `sample_size < 20`.
+Stats are shown only when `sample_size >= 20`. For smaller cohorts, `sample_size`
+is still returned, but `stats` and `ticker_cut` are `null`,
+`low_confidence=true`, and `reason` explains the low sample size. This avoids
+presenting tiny samples as a reliable distribution.
+
+`ticker_cut` is `null` when the broad cohort is below the reliability threshold
+or when the specific ticker has no computed reactions in a reliable cohort.
 
 **Insufficient-data response (200, not an error):**
 
-Returned when reactions cannot be shown: non-SEC source, no enrichment yet, or
-cohort is empty.
+Returned when reactions cannot be shown: non-SEC source, no enrichment yet,
+empty cohort, or a cohort below the reliability threshold.
 
 ```json
 {
@@ -476,6 +484,7 @@ Possible `reason` values:
 - `"filing has no category/event_subtype yet (enrichment pending or unavailable)"` -- enrichment not done
 - `"no historical reaction data for this source yet (reactions are computed for SEC filings)"` -- non-SEC source
 - `"not enough historical filings of this type yet"` -- SEC but cohort is empty
+- `"cohort sample size below reliability threshold"` -- SEC cohort exists, but `sample_size < 20`
 
 **Error responses:**
 
@@ -710,8 +719,9 @@ curl -H "Authorization: Bearer fev_live_xxx" \
 }
 ```
 
-`tokens` is always `0` in Sprint 3 -- stored enrichment endpoints do not make
-live AI calls. The field is reserved for future on-demand re-enrichment endpoints.
+`tokens` is currently `0` for stored enrichment endpoints because they do not
+make live AI calls on read. The field is reserved for future on-demand
+re-enrichment endpoints and hosted usage accounting.
 The `/v1/usage` call itself is not counted in the response.
 
 ---
@@ -743,7 +753,8 @@ cost tracking.
 ## /v1/kap/notifications/{id}/sentiment
 
 200 response includes `sentiment_score` (float, -1.0 to +1.0) and `processed_at`.
-Score reflects textual tone, not stock-price forecast.
+Score reflects model-assigned textual tone, not a human-labeled ground truth and
+not a stock-price forecast.
 
 ## /v1/kap/notifications/{id}/classify
 

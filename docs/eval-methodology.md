@@ -1,8 +1,27 @@
-# FinEventa - AI Enrichment Degerlendirme Metodolojisi (TASLAK)
+# FinEventa - AI Enrichment Degerlendirme Metodolojisi
 
-> Durum: TARTISMA TASLAGI. Henuz uygulanmadi. Amac: AI enrichment ciktilarini
-> "vibes" yerine olculebilir, savunulabilir bir cerceveyle degerlendirmek.
-> Bu dokuman arkadas/akran elestirisi icin yazildi; geri bildirimle revize edilecek.
+> Durum: Level 1 MVP uygulandi ve repo icinde kayitli ciktilarla tekrar
+> uretilebilir hale getirildi. Bu dokuman, uygulanan Level 1 kapsamını ve
+> sonraki Level 2/3 metodoloji yol haritasini birlikte aciklar.
+
+Level 1 sonucu `fineventa-eval/` altinda durur: SEC EDGAR 8-K metinleri
+toplandi, LLM sentiment'i sadece filing metninden uretildi, fiyat tepkisi ayri
+bir asamada hesaplandi ve metrikler kayitli ciktilardan tekrar hesaplanabilir
+hale getirildi. Ana sonuc `fineventa-eval/reports/SONUC_RAPORU.md` dosyasinda,
+makine-okunur metrikler ise `fineventa-eval/data/outputs/eval_metrics.json`
+dosyasindadir.
+
+Level 1'in siniri bilincli olarak dar tutuldu: market-adjusted abnormal return
+kullanir, market-model normal return, SCAR, quadratic weighted kappa,
+permutation testleri ve coklu robustness pencereleri henuz uygulanmaz. Asagidaki
+bolumler bu daha guclu Level 2/3 tasarimini tarif eder.
+
+Not: Level 1 eval pipeline'i SEC `acceptanceDateTime` alanini MVP varsayimi
+olarak ET wall-clock seklinde parse eder. Production historical-context servisi
+ise `published_at` degerini timezone-aware UTC kabul edip `America/New_York`
+donusumuyle olay gunu belirler. Bu fark sonuc yeniden hesaplamaz; sadece MVP
+eval ile production endpoint'in timestamp kaynaginin ayni olmadigini acikca
+belgeler.
 
 Bu metodoloji iki ayri soruyu, iki ayri ground-truth ile olcer:
 
