@@ -47,10 +47,10 @@ _FREQ_LABEL: dict[int, str] = {
     _FREQ_MONTHLY: "monthly",
 }
 
-# Each tuple: (series_code, frequency, event_subtype_label, indicator_label, unit)
-# TODO(backend-dev): event_subtype_label will be consumed by the AI worker
-# in PR-5 when ParsedFiling gains an event_subtype field. Keep mapping here
-# as source of truth for future wiring.
+# Each tuple: (series_code, frequency, event_subtype_label, indicator_label, unit).
+# event_subtype_label is deterministic source metadata. It is kept here as the
+# source of truth until ParsedFiling or the enrichment worker can persist it
+# without asking the LLM to infer the macro subtype from prose.
 _SERIES_CONFIG: tuple[tuple[str, int, str, str, str], ...] = (
     ("TP.FG.J0", _FREQ_MONTHLY, "inflation_release", "TUFE", "endeks"),
     ("TP.PY.P01.W", _FREQ_WEEKLY, "policy_rate_decision", "Politika Faizi", "%"),

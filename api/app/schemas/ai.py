@@ -83,7 +83,7 @@ EVENT_SUBTYPE_VALUES: tuple[str, ...] = (
 
 
 class EnrichmentPendingResponseSchema(BaseModel):
-    """Public pending view for an unprocessed KAP notification."""
+    """Public pending view for an unprocessed filing."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -108,7 +108,7 @@ class AIEnrichmentOutput(BaseModel):
 
 
 class SummaryResponseSchema(BaseModel):
-    """Public summary view for a processed KAP notification."""
+    """Public summary view for a processed filing."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -119,7 +119,7 @@ class SummaryResponseSchema(BaseModel):
 
 
 class SentimentResponseSchema(BaseModel):
-    """Public sentiment view for a processed KAP notification."""
+    """Public sentiment view for a processed filing."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -135,7 +135,7 @@ class SentimentResponseSchema(BaseModel):
 
 
 class ClassifyResponseSchema(BaseModel):
-    """Public classification view for a processed KAP notification."""
+    """Public classification view for a processed filing."""
 
     model_config = ConfigDict(from_attributes=True)
 

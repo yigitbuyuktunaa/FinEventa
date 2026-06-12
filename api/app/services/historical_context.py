@@ -39,6 +39,7 @@ _REASON_NON_SEC_SOURCE = (
     "no historical reaction data for this source yet (reactions are computed for SEC filings)"
 )
 _REASON_EMPTY_COHORT = "not enough historical filings of this type yet"
+_REASON_LOW_SAMPLE = "cohort sample size below reliability threshold"
 
 
 def _stats_from_dict(raw: dict[str, object]) -> ReactionStatsSchema:
@@ -144,6 +145,26 @@ async def build_historical_context(
             basis_value=basis_value,
         )
         return _insufficient_data(filing_id, reason, cohort)
+
+    if broad_count < LOW_CONFIDENCE_THRESHOLD:
+        logger.info(
+            "historical_context_low_sample",
+            filing_id=filing_id,
+            source=filing.source,
+            basis_column=basis_column,
+            basis_value=basis_value,
+            broad_count=broad_count,
+        )
+        return HistoricalContextResponseSchema(
+            filing_id=filing_id,
+            cohort=cohort,
+            sample_size=broad_count,
+            stats=None,
+            ticker_cut=None,
+            low_confidence=True,
+            reason=_REASON_LOW_SAMPLE,
+            disclaimer=HISTORICAL_CONTEXT_DISCLAIMER,
+        )
 
     stats = _stats_from_dict(broad_raw)
 

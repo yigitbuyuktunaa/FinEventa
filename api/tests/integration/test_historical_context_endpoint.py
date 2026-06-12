@@ -12,9 +12,10 @@ plain ints BEFORE expire_all so the URLs and assertions never trigger an async
 lazy-load on an expired attribute.
 
 Coverage:
-  - 200 full stats for a SEC filing whose cohort has computed reactions.
+  - 200 full stats for a SEC filing whose cohort has enough computed reactions.
+  - low-sample cohorts hide stats even when reactions exist.
   - low_confidence True/False by cohort size.
-  - ticker_cut present when the ticker has reactions.
+  - ticker_cut present only when the broad cohort is reliable.
   - insufficient-data (200) for a KAP filing (non-SEC, has a cohort key).
   - insufficient-data (200) for a filing with no enrichment.
   - 404 for a missing filing id.
@@ -133,14 +134,14 @@ def _base_time() -> datetime:
 
 
 @pytest.mark.integration
-async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
+async def test_historical_context_hides_stats_when_sec_cohort_below_threshold(
     real_app_client: AsyncClient,
     seeded_api_key: tuple[str, ApiKey],
     db_session: AsyncSession,
     _base_time: datetime,
 ) -> None:
     # Arrange: seed 5 SEC filings with the same event_subtype, all with reactions.
-    # 5 < LOW_CONFIDENCE_THRESHOLD (20) so low_confidence must be True.
+    # 5 < LOW_CONFIDENCE_THRESHOLD (20), so stats must stay hidden.
     full_key, _ = seeded_api_key
     event_subtype = "agm_egm"
 
@@ -181,12 +182,10 @@ async def test_historical_context_full_stats_when_sec_cohort_has_reactions(
     assert data["filing_id"] == pivot_id
     assert data["window"] == "0_1"
     assert data["sample_size"] == 5
-    assert data["stats"] is not None
-    assert data["stats"]["mean"] is not None
-    assert data["stats"]["median"] is not None
-    # 5 < LOW_CONFIDENCE_THRESHOLD
+    assert data["stats"] is None
+    assert data["ticker_cut"] is None
     assert data["low_confidence"] is True
-    assert data["reason"] is None
+    assert data["reason"] == "cohort sample size below reliability threshold"
     assert data["disclaimer"] == HISTORICAL_CONTEXT_DISCLAIMER
     # Cohort should reflect event_subtype basis
     assert data["cohort"]["basis"] == "event_subtype"
@@ -237,35 +236,31 @@ async def test_historical_context_low_confidence_false_when_large_cohort(
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["sample_size"] == LOW_CONFIDENCE_THRESHOLD
+    assert data["stats"] is not None
+    assert data["stats"]["mean"] is not None
     assert data["low_confidence"] is False
+    assert data["reason"] is None
 
 
 @pytest.mark.integration
-async def test_historical_context_ticker_cut_present_when_ticker_has_reactions(
+async def test_historical_context_ticker_cut_present_when_reliable_cohort_has_ticker_reactions(
     real_app_client: AsyncClient,
     seeded_api_key: tuple[str, ApiKey],
     db_session: AsyncSession,
     _base_time: datetime,
 ) -> None:
-    # Arrange: 3 AAPL + 2 MSFT filings of the same event_subtype, all computed.
-    # ticker_cut for the pivot (AAPL) should be present (3 AAPL reactions).
+    # Arrange: 20 filings of the same event_subtype, with 10 AAPL reactions.
+    # ticker_cut for the pivot (AAPL) should be present once the broad cohort is reliable.
     full_key, _ = seeded_api_key
     event_subtype = "capital_increase"
 
     pivot_id: int | None = None
-    for i, (ticker, suffix) in enumerate(
-        [
-            ("AAPL", "000"),
-            ("AAPL", "001"),
-            ("AAPL", "002"),
-            ("MSFT", "100"),
-            ("MSFT", "101"),
-        ]
-    ):
+    for i in range(LOW_CONFIDENCE_THRESHOLD):
+        ticker = "AAPL" if i < 10 else "MSFT"
         filing = await _seed_sec_filing_with_enrichment(
             db_session,
             ticker=ticker,
-            ext_id=f"0000000000-25-0{suffix}",
+            ext_id=f"0000000000-25-{i:05d}",
             event_subtype=event_subtype,
             published_at=_base_time + timedelta(days=i),
         )
@@ -291,8 +286,10 @@ async def test_historical_context_ticker_cut_present_when_ticker_has_reactions(
     # Assert
     assert response.status_code == 200
     data = response.json()["data"]
-    assert data["sample_size"] == 5
-    # ticker_cut is non-null because AAPL has 3 reactions
+    assert data["sample_size"] == LOW_CONFIDENCE_THRESHOLD
+    assert data["stats"] is not None
+    assert data["low_confidence"] is False
+    # ticker_cut is non-null because AAPL has reactions in a reliable broad cohort.
     assert data["ticker_cut"] is not None
     assert data["ticker_cut"]["mean"] is not None
 
